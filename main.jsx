@@ -1,6 +1,6 @@
 ame}</b>
                 <small>{p.status}</small>
-              </article>
+              </artic
             ))
           )}
 
