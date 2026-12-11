@@ -1,5 +1,212 @@
-ممتاز، ملف `style.css` تم إنشاؤه، لكن المحتوى الظاهر عندك يبدو أنه نص التعليمات السابق، وليس كود التصميم.
 
-نحتاج استبداله بكود CSS الحقيقي.
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
 
-افتح الملف واضغط علامة القلم Edit، ثم امسح المحتوى الموجود. بعد ذلك اكتب لي «جاهز»، وسأرسل لك كود التصميم كاملاً لتطبيق إنجاز.
+body {
+  font-family: Arial, Tahoma, sans-serif;
+  background: #f4f7fc;
+  color: #172b4d;
+  direction: rtl;
+}
+
+.app {
+  width: 100%;
+  max-width: 1100px;
+  margin: auto;
+  min-height: 100vh;
+  padding: 16px;
+}
+
+header {
+  background: #102b50;
+  color: white;
+  padding: 20px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 4px solid #d6ad55;
+}
+
+.brand {
+  font-size: 27px;
+  font-weight: bold;
+  color: #f0ca75;
+}
+
+.brand span {
+  display: block;
+  font-size: 12px;
+  color: white;
+  margin-top: 5px;
+  font-weight: normal;
+}
+
+button {
+  border: none;
+  border-radius: 10px;
+  padding: 13px 18px;
+  background: #c69b45;
+  color: #102b50;
+  font-size: 15px;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+button:hover {
+  opacity: 0.9;
+}
+
+.menu {
+  background: white;
+  color: #102b50;
+}
+
+.hero {
+  margin: 22px 0;
+  padding: 38px 22px;
+  border-radius: 18px;
+  background: linear-gradient(135deg, #102b50, #24527f);
+  color: white;
+  text-align: center;
+  border: 1px solid #d6ad55;
+}
+
+.hero small {
+  color: #f0ca75;
+}
+
+.hero h1 {
+  font-size: 30px;
+  margin: 15px 0;
+}
+
+.hero p {
+  line-height: 1.9;
+  margin-bottom: 20px;
+}
+
+h2 {
+  margin: 24px 0 15px;
+  color: #102b50;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 14px;
+}
+
+.service {
+  background: white;
+  color: #102b50;
+  border: 1px solid #e1e7f0;
+  border-bottom: 3px solid #c69b45;
+  text-align: right;
+  min-height: 105px;
+  line-height: 1.7;
+}
+
+.service b {
+  display: block;
+  color: #c69b45;
+  font-size: 23px;
+}
+
+.service small {
+  display: block;
+  color: #718096;
+  font-weight: normal;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 22px 0;
+}
+
+.light {
+  background: #e5edf7;
+  color: #102b50;
+}
+
+.panel {
+  background: white;
+  padding: 22px;
+  margin: 22px 0;
+  border-radius: 16px;
+  border: 1px solid #e1e7f0;
+}
+
+form {
+  display: grid;
+  gap: 12px;
+}
+
+label {
+  font-weight: bold;
+  color: #102b50;
+}
+
+input,
+select,
+textarea {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  font: inherit;
+  background: white;
+}
+
+textarea {
+  min-height: 100px;
+  resize: vertical;
+}
+
+.item {
+  background: #f4f7fc;
+  padding: 15px;
+  margin: 12px 0;
+  border-radius: 10px;
+  border-right: 4px solid #c69b45;
+}
+
+.item small {
+  display: block;
+  margin-top: 8px;
+  color: #64748b;
+}
+
+.note {
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 15px;
+  line-height: 1.8;
+}
+
+footer {
+  text-align: center;
+  color: #64748b;
+  padding: 25px 10px;
+  font-size: 13px;
+}
+
+@media (max-width: 600px) {
+  .hero h1 {
+    font-size: 24px;
+  }
+
+  header {
+    padding: 15px;
+  }
+
+  .brand {
+    font-size: 23px;
+  }
+}
