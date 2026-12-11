@@ -97,7 +97,7 @@ function App() {
         <div className="brand">
           إنجاز
           <span>من السودان إلى العالم</span>
-        </div>
+        </d
         <button className="menu" onClick={() => setPage('home')}>
           الرئيسية
         </button>
