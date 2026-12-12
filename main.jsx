@@ -1,6 +1,6 @@
 
 import React, { useState } from 'react';
-import { createRoot } frm 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 
 function App() {
   const [page, setPage] = useState('home');
