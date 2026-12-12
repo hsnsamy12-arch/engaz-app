@@ -35,6 +35,14 @@ jobs:
       - name: Build web application
         run: npm run build
 
+      - name: Check Capacitor configuration
+        run: |
+          pwd
+          ls -la
+          cat capacitor.config.js
+          npx cap --version
+          npx cap config
+
       - name: Setup Android platform
         run: |
           if [ ! -d android ]; then
