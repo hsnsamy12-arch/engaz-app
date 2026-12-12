@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-jobs:
+job
   build:
     runs-on: ubuntu-latest
 
@@ -17,7 +17,7 @@ jobs:
       - name: Get source code
         uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name:  Node
         uses: actions/setup-node@v4
         with:
           node-version: 22
