@@ -39,7 +39,7 @@ jobs:
         run: |
           pwd
           ls -la
-          cat capacitor.config.js
+          cat capacitor.config.json
           npx cap --version
           npx cap config
 
