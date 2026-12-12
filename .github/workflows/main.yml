@@ -9,7 +9,7 @@ on:
 permissions:
   contents: read
 
-job
+jobs:
   build:
     runs-on: ubuntu-latest
 
