@@ -24,15 +24,26 @@ const services = [
   { icon: '📊', title: 'المحاسبة وخدمات الأعمال', description: 'الخدمات المحاسبية والإدارية وخدمات الأعمال' }
 ];
 
+// قراءة الطلبات المحفوظة
 function loadSavedRequests() {
   try {
     const saved = localStorage.getItem(STORAGE_KEY);
+
     if (!saved) return [];
 
     const parsed = JSON.parse(saved);
-    return Array.isArray(parsed) ? parsed : [];
+
+    if (!Array.isArray(parsed)) return [];
+
+    return parsed.filter(item =>
+      item &&
+      typeof item.id === 'number' &&
+      typeof item.name === 'string' &&
+      typeof item.phone === 'string' &&
+      typeof item.service === 'string'
+    );
   } catch (error) {
-    console.error('خطأ في قراءة الطلبات المحفوظة:', error);
+    console.error('خطأ في قراءة الطلبات:', error);
     return [];
   }
 }
@@ -45,10 +56,13 @@ function App() {
   const [details, setDetails] = useState('');
   const [requests, setRequests] = useState(loadSavedRequests);
 
-  // حفظ الطلبات تلقائياً على الجهاز
+  // حفظ الطلبات تلقائياً
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify(requests)
+      );
     } catch (error) {
       console.error('تعذر حفظ الطلبات:', error);
     }
@@ -83,17 +97,51 @@ function App() {
       status: 'طلب جديد - قيد المراجعة'
     };
 
-    setRequests(previous => [newRequest, ...previous]);
+    setRequests(previous => [
+      newRequest,
+      ...previous
+    ]);
 
     setName('');
     setPhone('');
     setService('');
     setDetails('');
 
-    alert('تم تسجيل طلبك وحفظه على هذا الجهاز');
+    alert('تم تسجيل طلبك بنجاح وحفظه على هذا الجهاز');
+
     setPage('requests');
   };
 
+  // حذف طلب واحد
+  const deleteRequest = (id) => {
+    const confirmed = window.confirm(
+      'هل أنت متأكد من حذف هذا الطلب؟'
+    );
+
+    if (!confirmed) return;
+
+    setRequests(previous =>
+      previous.filter(item => item.id !== id)
+    );
+
+    alert('تم حذف الطلب');
+  };
+
+  // حذف جميع الطلبات
+  const deleteAllRequests = () => {
+    if (requests.length === 0) return;
+
+    const confirmed = window.confirm(
+      'تحذير: هل تريد حذف جميع الطلبات المحفوظة على هذا الجهاز؟'
+    );
+
+    if (!confirmed) return;
+
+    setRequests([]);
+    alert('تم حذف جميع الطلبات');
+  };
+
+  // فتح نموذج الطلب
   const openRequestPage = (selectedService = '') => {
     setService(selectedService);
     setPage('request');
@@ -201,6 +249,16 @@ function App() {
       padding: '22px 12px',
       marginTop: '30px',
       borderTop: '4px solid #d6ad55'
+    },
+    deleteButton: {
+      background: '#b42318',
+      color: '#fff',
+      border: 'none',
+      padding: '10px 17px',
+      borderRadius: '7px',
+      fontWeight: 'bold',
+      cursor: 'pointer',
+      marginTop: '8px'
     }
   };
 
@@ -214,9 +272,12 @@ function App() {
 
   return (
     <div style={styles.page}>
+
       <header style={styles.header}>
         <div style={styles.logo}>إنجاز | ENGAZ</div>
-        <p style={styles.subtitle}>من السودان إلى العالم 🌍</p>
+        <p style={styles.subtitle}>
+          من السودان إلى العالم 🌍
+        </p>
       </header>
 
       <nav style={styles.nav}>
@@ -442,49 +503,70 @@ function App() {
                 </button>
               </div>
             ) : (
-              <div style={{
-                display: 'grid',
-                gap: '13px'
-              }}>
-                {requests.map(item => (
-                  <div key={item.id} style={styles.card}>
-                    <h3 style={{ marginTop: 0 }}>
-                      {item.service}
-                    </h3>
+              <>
+                <div style={{
+                  textAlign: 'left',
+                  marginBottom: '12px'
+                }}>
+                  <button
+                    style={styles.deleteButton}
+                    onClick={deleteAllRequests}
+                  >
+                    حذف جميع الطلبات
+                  </button>
+                </div>
 
-                    <p>
-                      <strong>رقم الطلب:</strong> {item.reference}
-                    </p>
+                <div style={{
+                  display: 'grid',
+                  gap: '13px'
+                }}>
+                  {requests.map(item => (
+                    <div key={item.id} style={styles.card}>
+                      <h3 style={{ marginTop: 0 }}>
+                        {item.service}
+                      </h3>
 
-                    <p>
-                      <strong>الاسم:</strong> {item.name}
-                    </p>
+                      <p>
+                        <strong>رقم الطلب:</strong> {item.reference}
+                      </p>
 
-                    <p>
-                      <strong>الهاتف:</strong> {item.phone}
-                    </p>
+                      <p>
+                        <strong>الاسم:</strong> {item.name}
+                      </p>
 
-                    <p>
-                      <strong>التفاصيل:</strong> {item.details}
-                    </p>
+                      <p>
+                        <strong>الهاتف:</strong> {item.phone}
+                      </p>
 
-                    <p>
-                      <strong>التاريخ:</strong> {item.date}
-                    </p>
+                      <p>
+                        <strong>التفاصيل:</strong> {item.details}
+                      </p>
 
-                    <p>
-                      <strong>الوقت:</strong> {item.time}
-                    </p>
+                      <p>
+                        <strong>التاريخ:</strong> {item.date}
+                      </p>
 
-                    <p style={{
-                      color: '#9a6b13',
-                      fontWeight: 'bold'
-                    }}>
-                      الحالة: {item.status}
-                    </p>
-                  </div>
-                ))}
-              </div>
+                      <p>
+                        <strong>الوقت:</strong> {item.time}
+                      </p>
+
+                      <p style={{
+                        color: '#9a6b13',
+                        fontWeight: 'bold'
+                      }}>
+                        الحالة: {item.status}
+                      </p>
+
+                      <button
+                        style={styles.deleteButton}
+                        onClick={() => deleteRequest(item.id)}
+                      >
+                        حذف هذا الطلب
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </>
             )}
           </section>
         )}
@@ -571,6 +653,7 @@ function App() {
         <p>النسخة التجريبية © 2026</p>
         <small>جميع الحقوق محفوظة</small>
       </footer>
+
     </div>
   );
 }
