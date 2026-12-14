@@ -8,6 +8,7 @@ const USER_ROLES = {
   ADMIN: "admin",
 };
 
+// مفاتيح التخزين الأصلية - لا تغيّرها
 const STORAGE_KEY = "engaz_saved_requests_v1";
 const COMMISSION_KEY = "engaz_commission_records_v1";
 const PROVIDERS_KEY = "engaz_providers_v1";
@@ -62,12 +63,46 @@ const featuredProviders = [
   },
 ];
 
+const skillCategories = [
+  ["🪚", "النجارة والحدادة"],
+  ["⚡", "الكهرباء والطاقة الشمسية"],
+  ["🧵", "الخياطة والتصميم"],
+  ["💻", "البرمجة والخدمات التقنية"],
+  ["🎨", "الرسم والتصميم الإبداعي"],
+  ["🍲", "الطبخ والمنتجات المنزلية"],
+  ["📷", "التصوير والإنتاج"],
+  ["🔧", "الصيانة والحرف المهنية"],
+];
+
+const opportunityCategories = [
+  ["💼", "الوظائف المهنية", "فرص العمل في الشركات والمؤسسات."],
+  ["🔧", "العمل الحرفي", "فرص للفنيين وأصحاب الحرف والصناعات."],
+  ["🏠", "المشروعات المنزلية", "التعريف بالمنتجات والمشروعات الصغيرة."],
+  ["🤝", "التعاون المهني", "ربط أصحاب الخبرات بالمشروعات والجهات."],
+];
+
+const learningCategories = [
+  ["📘", "التدريب المهني", "التعرف على برامج التدريب واكتساب المهارات العملية."],
+  ["🌐", "التعلم عن بُعد", "التعرف على فرص التعلم الإلكتروني."],
+  ["🎓", "التأهيل الأكاديمي", "البحث عن برامج تعليمية ومنح دراسية."],
+  ["🧑‍🏫", "تبادل الخبرات", "مساحة مستقبلية للاستفادة من خبرات الآخرين."],
+];
+
 const initialForm = {
   name: "",
   phone: "",
   service: services[0].title,
   details: "",
   location: "",
+};
+
+const initialAgreement = {
+  requestId: "",
+  providerName: "",
+  type: "مبلغ ثابت",
+  serviceValue: "",
+  rate: "",
+  amount: "",
 };
 
 function readStorage(key, fallback) {
@@ -108,6 +143,11 @@ function App() {
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+
+  const [agreementForm, setAgreementForm] = useState(initialAgreement);
+  const [paymentRequestId, setPaymentRequestId] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentEvidence, setPaymentEvidence] = useState("");
 
   useEffect(() => {
     try {
@@ -213,11 +253,19 @@ function App() {
   }
 
   function saveCommission(request) {
-    const type = request.commissionType || "مبلغ ثابت";
-    const serviceValue = Number(request.serviceValue || 0);
-    const rate = Number(request.commissionRate || 0);
-    const fixedAmount = Number(request.commissionAmount || 0);
-    const collected = Number(request.commissionCollected || 0);
+    const previous = commissions.find(
+      (item) => item.requestId === request.id
+    );
+
+    const type = request.commissionType || previous?.type || "مبلغ ثابت";
+    const serviceValue = Number(request.serviceValue || previous?.serviceValue || 0);
+    const rate = Number(request.commissionRate || previous?.rate || 0);
+    const fixedAmount = Number(request.commissionAmount || previous?.amount || 0);
+    const collectedInput = request.commissionCollected;
+    const collected =
+      collectedInput === "" || collectedInput === undefined || collectedInput === null
+        ? Number(previous?.collected || 0)
+        : Number(collectedInput);
 
     if (!request.providerName) {
       showNotice("حدد مقدم الخدمة أولاً.");
@@ -257,14 +305,9 @@ function App() {
       return;
     }
 
-    const previous = commissions.find(
-      (item) => item.requestId === request.id
-    );
-
     const previousCollected = Number(previous?.collected || 0);
     const hasPreviousPayment = previousCollected > 0;
 
-    // بعد تسجيل أول دفعة، لا يسمح بتغيير الاتفاق أو مقدم الخدمة.
     if (hasPreviousPayment) {
       const agreementChanged =
         previous.providerName !== request.providerName ||
@@ -277,16 +320,14 @@ function App() {
 
       if (agreementChanged) {
         showNotice(
-          "هذا الاتفاق عليه تحصيل سابق. لا يمكن تغيير قيمته أو مقدم الخدمة. يلزم تصحيح إداري موثق."
+          "هذا الاتفاق عليه تحصيل سابق. لا يمكن تغيير قيمته أو مقدم الخدمة من هذه الشاشة."
         );
         return;
       }
     }
 
     if (collected < previousCollected) {
-      showNotice(
-        "لا يمكن تخفيض إجمالي التحصيل المسجل. راجع السجل قبل التعديل."
-      );
+      showNotice("لا يمكن تخفيض إجمالي التحصيل المسجل.");
       return;
     }
 
@@ -322,9 +363,7 @@ function App() {
       amount,
       collected,
       remaining: amount - collected,
-      evidence: newPayment > 0
-        ? evidence
-        : previous?.evidence || evidence,
+      evidence: newPayment > 0 ? evidence : previous?.evidence || evidence,
       payments: updatedPayments,
       updatedAt: new Date().toLocaleString("ar-SD"),
       agreementCreatedAt:
@@ -353,6 +392,174 @@ function App() {
     );
   }
 
+  function createFinanceAgreement(event) {
+    event.preventDefault();
+
+    const request = requests.find(
+      (item) => item.id === agreementForm.requestId
+    );
+
+    if (!request) {
+      showNotice("اختر الطلب المرتبط بالاتفاق.");
+      return;
+    }
+
+    if (!agreementForm.providerName) {
+      showNotice("اختر مقدم الخدمة.");
+      return;
+    }
+
+    const previous = commissions.find(
+      (item) => item.requestId === request.id
+    );
+
+    if (previous) {
+      showNotice("يوجد اتفاق مسجل لهذا الطلب. استخدم سجل الاتفاق الحالي.");
+      return;
+    }
+
+    const type = agreementForm.type;
+    const serviceValue = Number(agreementForm.serviceValue || 0);
+    const rate = Number(agreementForm.rate || 0);
+    const fixedAmount = Number(agreementForm.amount || 0);
+
+    if (
+      type === "نسبة مئوية" &&
+      (serviceValue <= 0 || rate <= 0 || rate > 100)
+    ) {
+      showNotice("أدخل قيمة الخدمة ونسبة العمولة بصورة صحيحة.");
+      return;
+    }
+
+    if (type !== "نسبة مئوية" && fixedAmount <= 0) {
+      showNotice("أدخل قيمة العمولة أو رسوم الخدمة.");
+      return;
+    }
+
+    const amount =
+      type === "نسبة مئوية"
+        ? Math.round((serviceValue * rate) / 100)
+        : fixedAmount;
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showNotice("قيمة الاتفاق غير صحيحة.");
+      return;
+    }
+
+    const now = new Date().toLocaleString("ar-SD");
+
+    const record = {
+      requestId: request.id,
+      providerName: agreementForm.providerName,
+      type,
+      serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
+      rate: type === "نسبة مئوية" ? rate : 0,
+      amount,
+      collected: 0,
+      remaining: amount,
+      evidence: "",
+      payments: [],
+      agreementCreatedAt: now,
+      updatedAt: now,
+    };
+
+    setCommissions((current) => [record, ...current]);
+
+    setRequests((current) =>
+      current.map((item) =>
+        item.id === request.id
+          ? {
+              ...item,
+              providerName: agreementForm.providerName,
+              commissionType: type,
+              serviceValue: type === "نسبة مئوية" ? String(serviceValue) : "",
+              commissionRate: type === "نسبة مئوية" ? String(rate) : "",
+              commissionAmount: type === "نسبة مئوية" ? "" : String(amount),
+              commissionCollected: "0",
+            }
+          : item
+      )
+    );
+
+    setAgreementForm(initialAgreement);
+    showNotice("تم إنشاء اتفاق العمولة وربطه بالطلب.");
+  }
+
+  function registerFinancePayment(event) {
+    event.preventDefault();
+
+    const record = commissions.find(
+      (item) => item.requestId === paymentRequestId
+    );
+
+    if (!record) {
+      showNotice("اختر اتفاق عمولة مسجلاً.");
+      return;
+    }
+
+    const amount = Number(paymentAmount || 0);
+    const evidence = paymentEvidence.trim();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      showNotice("أدخل مبلغ دفعة صحيحاً.");
+      return;
+    }
+
+    if (!evidence) {
+      showNotice("أدخل مرجع أو وصف إثبات الدفعة.");
+      return;
+    }
+
+    const oldCollected = Number(record.collected || 0);
+    const remaining = Number(record.amount || 0) - oldCollected;
+
+    if (amount > remaining) {
+      showNotice(`المبلغ أكبر من المتبقي. المتبقي هو ${money(remaining)}.`);
+      return;
+    }
+
+    const now = new Date().toLocaleString("ar-SD");
+    const newCollected = oldCollected + amount;
+
+    const payment = {
+      id: `PAY-${Date.now()}`,
+      amount,
+      evidence,
+      date: now,
+    };
+
+    setCommissions((current) =>
+      current.map((item) =>
+        item.requestId === paymentRequestId
+          ? {
+              ...item,
+              collected: newCollected,
+              remaining: Number(item.amount || 0) - newCollected,
+              evidence,
+              payments: [...(item.payments || []), payment],
+              updatedAt: now,
+            }
+          : item
+      )
+    );
+
+    setRequests((current) =>
+      current.map((item) =>
+        item.id === paymentRequestId
+          ? {
+              ...item,
+              commissionCollected: String(newCollected),
+              commissionEvidence: evidence,
+            }
+          : item
+      )
+    );
+
+    setPaymentAmount("");
+    setPaymentEvidence("");
+    showNotice(`تم تسجيل دفعة بقيمة ${money(amount)}.`);
+  }
+
   function addProvider(event) {
     event.preventDefault();
 
@@ -370,7 +577,6 @@ function App() {
 
     setProviders((current) => [...current, name]);
     setNewProvider("");
-
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
@@ -394,6 +600,9 @@ function App() {
   const customerNav = [
     ["home", "الرئيسية"],
     ["services", "الخدمات"],
+    ["opportunities", "فرص العمل"],
+    ["skills", "المهارات والإبداع"],
+    ["learning", "التدريب والتعلم"],
     ["request", "اطلب خدمة"],
     ["requests", "طلباتي"],
     ["contact", "تواصل معنا"],
@@ -417,10 +626,17 @@ function App() {
         ? providerNav
         : customerNav;
 
+  const unassignedRequests = requests.filter(
+    (item) => !commissions.some((c) => c.requestId === item.id)
+  );
+
+  const paymentOptions = commissions.filter(
+    (item) => Number(item.amount || 0) > Number(item.collected || 0)
+  );
+
   return (
     <div dir="rtl" className="app">
       <style>{`
-        
 @import url('https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap');
 
 :root {
@@ -437,13 +653,9 @@ function App() {
   --shadow: 0 12px 35px rgba(16,39,71,.07);
 }
 
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 
-html {
-  scroll-behavior: smooth;
-}
+html { scroll-behavior: smooth; }
 
 body {
   margin: 0;
@@ -452,9 +664,7 @@ body {
   font-family: 'Cairo', Arial, sans-serif;
 }
 
-button,input,select,textarea {
-  font: inherit;
-}
+button,input,select,textarea { font: inherit; }
 
 button {
   cursor: pointer;
@@ -468,7 +678,6 @@ button {
     var(--ivory);
 }
 
-/* رأس المنصة */
 .top {
   position: relative;
   overflow: hidden;
@@ -524,7 +733,6 @@ button {
   margin: 0;
   line-height: 1.3;
   font-weight: 900;
-  letter-spacing: .3px;
 }
 
 .brand small {
@@ -533,13 +741,10 @@ button {
   font-size: 12px;
 }
 
-.gold {
-  color: var(--gold-light);
-}
+.gold { color: var(--gold-light); }
 
-/* الواجهة الترحيبية */
 .hero {
-  padding: 45px 0 38px;
+  padding: 40px 0 32px;
   max-width: 760px;
 }
 
@@ -558,7 +763,6 @@ button {
   font-size: 15px;
 }
 
-/* اختيار الواجهة */
 .rolebox {
   display: flex;
   gap: 9px;
@@ -583,7 +787,6 @@ button {
   font-weight: 800;
 }
 
-/* القائمة */
 .nav {
   display: flex;
   gap: 7px;
@@ -598,7 +801,7 @@ button {
   background: #ffffff0d;
   color: white;
   border-radius: 11px;
-  padding: 10px 16px;
+  padding: 10px 14px;
   font-size: 13px;
 }
 
@@ -610,14 +813,9 @@ button {
   font-weight: 800;
 }
 
-/* المحتوى */
-main {
-  padding: 30px 18px 55px;
-}
+main { padding: 30px 18px 55px; }
 
-.section-head {
-  margin: 7px 0 20px;
-}
+.section-head { margin: 7px 0 20px; }
 
 .section-head h2 {
   margin: 0 0 7px;
@@ -642,16 +840,13 @@ main {
   font-size: 13px;
 }
 
-/* بطاقات الخدمات */
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
   gap: 17px;
 }
 
-.service,
-.panel,
-.provider {
+.service,.panel,.provider {
   background: var(--white);
   border: 1px solid var(--border);
   border-radius: 19px;
@@ -682,9 +877,7 @@ main {
   box-shadow: 0 15px 35px #10274715;
 }
 
-.service:hover::before {
-  height: 100%;
-}
+.service:hover::before { height: 100%; }
 
 .service .ico {
   width: 55px;
@@ -703,24 +896,14 @@ main {
   font-weight: 800;
 }
 
-.service p,
-.provider p {
+.service p,.provider p {
   font-size: 13px;
   color: var(--muted);
   line-height: 1.9;
   margin: 0;
 }
 
-/* البطاقات العامة */
-.panel {
-  padding: 24px;
-  margin-bottom: 19px;
-  border-radius: 20px;
-}
-
-.provider {
-  transition: .25s;
-}
+.provider { transition: .25s; }
 
 .provider:hover {
   transform: translateY(-3px);
@@ -733,7 +916,6 @@ main {
   font-weight: 900;
 }
 
-/* الأزرار */
 .btn {
   border: 1px solid transparent;
   border-radius: 12px;
@@ -775,7 +957,6 @@ main {
   margin-top: 16px;
 }
 
-/* النماذج */
 .formgrid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -789,9 +970,7 @@ main {
   margin-bottom: 13px;
 }
 
-.field.full {
-  grid-column: 1 / -1;
-}
+.field.full { grid-column: 1 / -1; }
 
 label {
   font-size: 13px;
@@ -825,7 +1004,6 @@ textarea {
   resize: vertical;
 }
 
-/* الإشعارات */
 .notice {
   padding: 14px 17px;
   border-radius: 13px;
@@ -836,10 +1014,7 @@ textarea {
   box-shadow: 0 5px 15px #70520c0a;
 }
 
-/* حالات الطلبات */
-.request {
-  border-right: 5px solid var(--gold);
-}
+.request { border-right: 5px solid var(--gold); }
 
 .request h3 {
   margin: 0 0 9px;
@@ -859,7 +1034,6 @@ textarea {
   font-weight: 700;
 }
 
-/* لوحة المؤشرات */
 .stats {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -891,7 +1065,6 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-/* السجلات */
 .record {
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -925,6 +1098,7 @@ textarea {
   border-radius: 12px;
   line-height: 1.9;
   font-size: 13px;
+  margin: 12px 0;
 }
 
 .payment {
@@ -940,9 +1114,7 @@ textarea {
   margin: 22px 0 10px;
 }
 
-.search {
-  margin-bottom: 20px;
-}
+.search { margin-bottom: 20px; }
 
 .search input {
   border-radius: 15px;
@@ -960,7 +1132,55 @@ textarea {
   margin: 12px 0;
 }
 
-/* التذييل */
+.welcome-panel {
+  background:
+    radial-gradient(circle at 10% 10%, #d6ad5520, transparent 35%),
+    linear-gradient(135deg, #102747, #183b50);
+  color: white;
+  border: 1px solid #d6ad5570;
+  padding: 30px;
+}
+
+.welcome-panel h2 {
+  color: white;
+  font-size: 27px;
+  font-weight: 900;
+}
+
+.welcome-panel p {
+  color: #e0e8f1;
+  line-height: 2;
+}
+
+.welcome-label {
+  color: #f4dca1;
+  font-weight: 800;
+}
+
+.welcome-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.opportunity-card { border-top: 4px solid var(--gold); }
+
+.opportunity-icon {
+  font-size: 32px;
+  margin-bottom: 10px;
+}
+
+.daily-message {
+  background: #fff8e6;
+  border: 1px solid #ead8a8;
+  border-radius: 16px;
+  padding: 20px;
+  line-height: 2;
+  color: #70520c;
+  margin: 18px 0;
+}
+
 .footer {
   background: linear-gradient(135deg, #091a30, #102747);
   color: #d9e4f1;
@@ -976,15 +1196,10 @@ textarea {
   font-size: 15px;
 }
 
-/* الهواتف */
 @media(max-width:620px) {
-  .top {
-    padding: 19px 14px 0;
-  }
+  .top { padding: 19px 14px 0; }
 
-  .brand h1 {
-    font-size: 23px;
-  }
+  .brand h1 { font-size: 23px; }
 
   .logo {
     width: 53px;
@@ -993,25 +1208,13 @@ textarea {
     font-size: 25px;
   }
 
-  .hero {
-    padding: 30px 0 25px;
-  }
+  .hero { padding: 30px 0 25px; }
+  .hero h2 { font-size: 27px; }
+  .hero p { font-size: 13px; }
 
-  .hero h2 {
-    font-size: 27px;
-  }
+  main { padding: 23px 13px 40px; }
 
-  .hero p {
-    font-size: 13px;
-  }
-
-  main {
-    padding: 23px 13px 40px;
-  }
-
-  .formgrid,.two {
-    grid-template-columns: 1fr;
-  }
+  .formgrid,.two { grid-template-columns: 1fr; }
 
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1023,13 +1226,8 @@ textarea {
     border-radius: 15px;
   }
 
-  .service h3 {
-    font-size: 14px;
-  }
-
-  .service p,.provider p {
-    font-size: 12px;
-  }
+  .service h3 { font-size: 14px; }
+  .service p,.provider p { font-size: 12px; }
 
   .panel {
     padding: 17px;
@@ -1041,26 +1239,18 @@ textarea {
     gap: 9px;
   }
 
-  .stat {
-    padding: 13px;
-  }
+  .stat { padding: 13px; }
+  .stat strong { font-size: 17px; }
 
-  .stat strong {
-    font-size: 17px;
-  }
+  .nav button { padding: 9px 12px; }
 
-  .nav button {
-    padding: 9px 12px;
-  }
+  .welcome-panel { padding: 20px; }
+  .welcome-panel h2 { font-size: 22px; }
 }
 
 @media(max-width:360px) {
-  .grid {
-    grid-template-columns: 1fr;
-  }
+  .grid { grid-template-columns: 1fr; }
 }
-
-        
       `}</style>
 
       <header className="top">
@@ -1086,7 +1276,7 @@ textarea {
                 ? "إدارة الطلبات ومقدمي الخدمات والعمولات والتحصيل."
                 : role === USER_ROLES.PROVIDER
                   ? "تابع الإحالات المسندة إليك وحدّث حالة تنفيذ الخدمات."
-                  : "منصة إنجاز تربط العملاء بمقدمي الخدمات والشركات والجهات المختصة."}
+                  : "منصة تربط العملاء بمقدمي الخدمات، وتفتح أبواب العمل والمهارات والإبداع."}
             </p>
           </div>
 
@@ -1129,31 +1319,49 @@ textarea {
       </header>
 
       <main>
-        {notice && <div className="notice" role="status">{notice}</div>}
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+          </div>
+        )}
 
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
           <>
-            <section className="panel">
-              <div className="section-head">
-                <h2>مرحباً بك في إنجاز</h2>
-                <p className="muted">
-                  ابدأ باختيار الخدمة المناسبة أو أرسل طلبك مباشرة.
-                  المنصة وسيط لتنسيق الخدمات وليست جهة حكومية أو جهة إصدار رسمية.
-                </p>
-              </div>
-              <div className="actions">
+            <section className="panel welcome-panel">
+              <span className="welcome-label">الإيجابية شعارنا</span>
+              <h2>مرحباً بك في إنجاز</h2>
+              <p>
+                من السودان إلى العالم. منصة تجمع الخدمات والمهارات
+                والفرص، وتفتح المجال لكل إنسان ليقدم ما يعرفه ويبدع فيه.
+              </p>
+              <p>
+                طرق مختلفة… وهدف واحد. بالعمل والتعاون تتسع الفرص
+                ويصبح لكل مهارة مكان.
+              </p>
+              <div className="welcome-actions">
                 <button className="btn goldbtn" onClick={() => setActiveTab("services")}>
                   استعرض الخدمات
                 </button>
-                <button className="btn" onClick={() => setActiveTab("request")}>
-                  اطلب خدمة الآن
+                <button className="btn light" onClick={() => setActiveTab("opportunities")}>
+                  اكتشف الفرص
+                </button>
+                <button className="btn light" onClick={() => setActiveTab("request")}>
+                  اطلب خدمة
                 </button>
               </div>
             </section>
 
+            <div className="daily-message">
+              <strong>رسالة إنجاز</strong>
+              <p>
+                لا تترك مهارتك بلا فرصة. اختلاف قدراتنا قوة،
+                وتكاملنا يصنع إنجازاً.
+              </p>
+            </div>
+
             <div className="section-head">
               <h2>خدمات مختارة</h2>
-              <p className="muted">مجالات متنوعة، وإطلاق الخدمات يتم بصورة تدريجية.</p>
+              <p className="muted">خدمات متنوعة، وإطلاق تدريجي وفق الجاهزية.</p>
             </div>
 
             <div className="grid">
@@ -1164,6 +1372,36 @@ textarea {
                   <p>{s.description}</p>
                 </article>
               ))}
+            </div>
+
+            <div className="section-head" style={{ marginTop: 28 }}>
+              <h2>أبواب الفرص</h2>
+              <p className="muted">
+                إنجاز ليست للخدمات فقط؛ بل مساحة للمهارات والعمل والإبداع.
+              </p>
+            </div>
+
+            <div className="grid">
+              <article className="provider opportunity-card">
+                <div className="opportunity-icon">💼</div>
+                <h3>فرص العمل</h3>
+                <p>اكتشف مجالات العمل والإحالات المهنية.</p>
+                <button className="btn light" onClick={() => setActiveTab("opportunities")}>استكشف</button>
+              </article>
+
+              <article className="provider opportunity-card">
+                <div className="opportunity-icon">🛠️</div>
+                <h3>المهارات والإبداع</h3>
+                <p>اعرض مهارتك وحرفتك وتعرّف على مجالات الإبداع.</p>
+                <button className="btn light" onClick={() => setActiveTab("skills")}>استكشف</button>
+              </article>
+
+              <article className="provider opportunity-card">
+                <div className="opportunity-icon">📚</div>
+                <h3>التدريب والتعلم</h3>
+                <p>طوّر معرفتك وابحث عن فرص التدريب والتأهيل.</p>
+                <button className="btn light" onClick={() => setActiveTab("learning")}>استكشف</button>
+              </article>
             </div>
           </>
         )}
@@ -1224,6 +1462,99 @@ textarea {
                   <p>{p.description}</p>
                 </article>
               ))}
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "opportunities" && (
+          <>
+            <div className="section-head">
+              <h2>فرص العمل</h2>
+              <p className="muted">
+                مساحة للتعريف بالفرص وربط الباحثين عن عمل بالجهات المعلنة.
+              </p>
+            </div>
+
+            <div className="panel">
+              <h3>كل مهارة يمكن أن تفتح باباً</h3>
+              <p className="muted">
+                نسعى إلى بناء شبكة تربط أصحاب المهارات بالحرفيين
+                والشركات وأصحاب الأعمال.
+              </p>
+              <div className="warning">
+                قسم الفرص في هذه النسخة تعريفي وتجريبي.
+                لا توجد وظائف مؤكدة أو طلبات توظيف فعلية منشورة حتى الآن.
+              </div>
+            </div>
+
+            <div className="grid">
+              {opportunityCategories.map(([icon, title, description]) => (
+                <article className="provider opportunity-card" key={title}>
+                  <div className="opportunity-icon">{icon}</div>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "skills" && (
+          <>
+            <div className="section-head">
+              <h2>المهارات والإبداع</h2>
+              <p className="muted">
+                لكل إنسان قدرة يمكن أن تتحول إلى قيمة وفرصة.
+              </p>
+            </div>
+
+            <div className="panel">
+              <h3>لا تترك مهارتك بلا فرصة</h3>
+              <p className="muted">
+                نعمل على إعداد مساحة تجمع أصحاب الحرف والمواهب
+                والخبرات، وتساعد العملاء على الوصول إليهم.
+              </p>
+            </div>
+
+            <div className="grid">
+              {skillCategories.map(([icon, title]) => (
+                <article className="provider" key={title}>
+                  <div className="opportunity-icon">{icon}</div>
+                  <h3>{title}</h3>
+                  <p>مجال مقترح لإتاحة الفرص والتعريف بأصحاب المهارات.</p>
+                </article>
+              ))}
+            </div>
+
+            <div className="warning">
+              عرض المهارات والتسجيل الفعلي لأصحابها سيُفعّل في مرحلة لاحقة
+              بعد تجهيز آلية المراجعة واعتماد مقدمي الخدمات.
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "learning" && (
+          <>
+            <div className="section-head">
+              <h2>التدريب والتعلم</h2>
+              <p className="muted">
+                التعلم المستمر يساعد على تطوير المهارات وتوسيع الفرص.
+              </p>
+            </div>
+
+            <div className="grid">
+              {learningCategories.map(([icon, title, description]) => (
+                <article className="provider opportunity-card" key={title}>
+                  <div className="opportunity-icon">{icon}</div>
+                  <h3>{title}</h3>
+                  <p>{description}</p>
+                </article>
+              ))}
+            </div>
+
+            <div className="warning">
+              هذه المجالات تعريفية في الوقت الحالي؛ لا تُعرض دورة أو شهادة
+              باعتبارها معتمدة إلا بعد التحقق من الجهة المقدمة.
             </div>
           </>
         )}
@@ -1418,15 +1749,15 @@ textarea {
               const agreementLocked =
                 Number(previousCommission?.collected || 0) > 0;
 
-              const selectedType = r.commissionType || "مبلغ ثابت";
+              const selectedType = r.commissionType || previousCommission?.type || "مبلغ ثابت";
 
               const previewAmount =
                 selectedType === "نسبة مئوية"
                   ? Math.round(
-                      (Number(r.serviceValue || 0) *
-                        Number(r.commissionRate || 0)) / 100
+                      (Number(r.serviceValue || previousCommission?.serviceValue || 0) *
+                        Number(r.commissionRate || previousCommission?.rate || 0)) / 100
                     )
-                  : Number(r.commissionAmount || 0);
+                  : Number(r.commissionAmount || previousCommission?.amount || 0);
 
               return (
                 <article className="panel request" key={r.id}>
@@ -1455,8 +1786,8 @@ textarea {
                     <div className="field">
                       <label>مقدم الخدمة المسؤول</label>
                       <select
-                        value={r.providerName || ""}
-                        disabled={agreementLocked}
+                        value={r.providerName || previousCommission?.providerName || ""}
+                        disabled={agreementLocked || Boolean(previousCommission)}
                         onChange={(e) =>
                           updateRequest(r.id, { providerName: e.target.value })
                         }
@@ -1474,7 +1805,6 @@ textarea {
                   {agreementLocked && (
                     <div className="warning">
                       يوجد تحصيل سابق لهذا الاتفاق. تم تثبيت مقدم الخدمة وطريقة الحساب وقيمة الاتفاق.
-                      لا يمكن تغييرها من هذه الشاشة.
                     </div>
                   )}
 
@@ -1483,7 +1813,7 @@ textarea {
                       <label>طريقة الحساب</label>
                       <select
                         value={selectedType}
-                        disabled={agreementLocked}
+                        disabled={agreementLocked || Boolean(previousCommission)}
                         onChange={(e) =>
                           updateRequest(r.id, {
                             commissionType: e.target.value,
@@ -1503,8 +1833,8 @@ textarea {
                           <input
                             type="number"
                             min="1"
-                            disabled={agreementLocked}
-                            value={r.serviceValue ?? ""}
+                            disabled={agreementLocked || Boolean(previousCommission)}
+                            value={r.serviceValue ?? previousCommission?.serviceValue ?? ""}
                             onChange={(e) =>
                               updateRequest(r.id, {
                                 serviceValue: e.target.value,
@@ -1521,8 +1851,8 @@ textarea {
                             min="0.01"
                             max="100"
                             step="0.01"
-                            disabled={agreementLocked}
-                            value={r.commissionRate ?? ""}
+                            disabled={agreementLocked || Boolean(previousCommission)}
+                            value={r.commissionRate ?? previousCommission?.rate ?? ""}
                             onChange={(e) =>
                               updateRequest(r.id, {
                                 commissionRate: e.target.value,
@@ -1534,10 +1864,7 @@ textarea {
 
                         <div className="field">
                           <label>العمولة المحسوبة</label>
-                          <input
-                            value={money(previewAmount)}
-                            readOnly
-                          />
+                          <input value={money(previewAmount)} readOnly />
                         </div>
                       </>
                     ) : (
@@ -1550,8 +1877,8 @@ textarea {
                         <input
                           type="number"
                           min="1"
-                          disabled={agreementLocked}
-                          value={r.commissionAmount ?? ""}
+                          disabled={agreementLocked || Boolean(previousCommission)}
+                          value={r.commissionAmount ?? previousCommission?.amount ?? ""}
                           onChange={(e) =>
                             updateRequest(r.id, {
                               commissionAmount: e.target.value,
@@ -1568,7 +1895,11 @@ textarea {
                         type="number"
                         min={previousCommission?.collected || 0}
                         max={previewAmount}
-                        value={r.commissionCollected ?? ""}
+                        value={
+                          r.commissionCollected === undefined
+                            ? previousCommission?.collected ?? ""
+                            : r.commissionCollected
+                        }
                         onChange={(e) =>
                           updateRequest(r.id, {
                             commissionCollected: e.target.value,
@@ -1599,6 +1930,8 @@ textarea {
                         Number(previousCommission.amount || 0) -
                         Number(previousCommission.collected || 0)
                       )}.
+                      <br />
+                      يمكن تسجيل الدفعة التالية من صفحة العمولات والتحصيل.
                     </div>
                   )}
 
@@ -1606,8 +1939,9 @@ textarea {
                     <button
                       className="btn goldbtn"
                       onClick={() => saveCommission(r)}
+                      disabled={Boolean(previousCommission)}
                     >
-                      حفظ الاتفاق / تسجيل التحصيل
+                      {previousCommission ? "الاتفاق مسجل" : "حفظ الاتفاق / تسجيل التحصيل"}
                     </button>
                   </div>
                 </article>
@@ -1620,7 +1954,9 @@ textarea {
           <>
             <div className="section-head">
               <h2>العمولات والتحصيل</h2>
-              <p className="muted">سجل العمولات والدفعات المحفوظة لكل طلب.</p>
+              <p className="muted">
+                مركز متابعة الاتفاقات المالية والدفعات والمستحقات لكل طلب ومقدم خدمة.
+              </p>
             </div>
 
             <div className="stats">
@@ -1636,6 +1972,224 @@ textarea {
                 <small>إجمالي المتبقي</small>
                 <strong>{money(totalRemaining)}</strong>
               </div>
+              <div className="stat">
+                <small>عدد الاتفاقات</small>
+                <strong>{commissions.length}</strong>
+              </div>
+            </div>
+
+            <div className="panel">
+              <div className="section-head">
+                <h2>إضافة اتفاق عمولة</h2>
+                <p className="muted">
+                  اربط الاتفاق بطلب ومقدم خدمة، وحدد طريقة الحساب والقيمة.
+                </p>
+              </div>
+
+              {!unassignedRequests.length ? (
+                <div className="empty">
+                  لا توجد طلبات جديدة بلا اتفاق عمولة.
+                  أضف طلباً أولاً أو راجع الاتفاقات الحالية.
+                </div>
+              ) : (
+                <form onSubmit={createFinanceAgreement}>
+                  <div className="two">
+                    <div className="field">
+                      <label>الطلب المرتبط بالاتفاق</label>
+                      <select
+                        value={agreementForm.requestId}
+                        onChange={(e) =>
+                          setAgreementForm((current) => ({
+                            ...current,
+                            requestId: e.target.value,
+                          }))
+                        }
+                        required
+                      >
+                        <option value="">اختر الطلب</option>
+                        {unassignedRequests.map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.id} - {item.service} - {item.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label>مقدم الخدمة</label>
+                      <select
+                        value={agreementForm.providerName}
+                        onChange={(e) =>
+                          setAgreementForm((current) => ({
+                            ...current,
+                            providerName: e.target.value,
+                          }))
+                        }
+                        required
+                      >
+                        <option value="">اختر مقدم الخدمة</option>
+                        {providers.map((name) => (
+                          <option key={name}>{name}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label>طريقة حساب العمولة</label>
+                      <select
+                        value={agreementForm.type}
+                        onChange={(e) =>
+                          setAgreementForm((current) => ({
+                            ...current,
+                            type: e.target.value,
+                          }))
+                        }
+                      >
+                        {COMMISSION_TYPES.map((type) => (
+                          <option key={type}>{type}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {agreementForm.type === "نسبة مئوية" ? (
+                      <>
+                        <div className="field">
+                          <label>قيمة الخدمة بالجنيه</label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={agreementForm.serviceValue}
+                            onChange={(e) =>
+                              setAgreementForm((current) => ({
+                                ...current,
+                                serviceValue: e.target.value,
+                              }))
+                            }
+                            required
+                          />
+                        </div>
+
+                        <div className="field">
+                          <label>نسبة العمولة %</label>
+                          <input
+                            type="number"
+                            min="0.01"
+                            max="100"
+                            step="0.01"
+                            value={agreementForm.rate}
+                            onChange={(e) =>
+                              setAgreementForm((current) => ({
+                                ...current,
+                                rate: e.target.value,
+                              }))
+                            }
+                            required
+                          />
+                        </div>
+
+                        <div className="field">
+                          <label>قيمة العمولة المحسوبة</label>
+                          <input
+                            readOnly
+                            value={money(
+                              Math.round(
+                                Number(agreementForm.serviceValue || 0) *
+                                Number(agreementForm.rate || 0) / 100
+                              )
+                            )}
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <div className="field">
+                        <label>
+                          {agreementForm.type === "رسوم خدمة"
+                            ? "رسوم الخدمة بالجنيه"
+                            : "قيمة العمولة بالجنيه"}
+                        </label>
+                        <input
+                          type="number"
+                          min="1"
+                          value={agreementForm.amount}
+                          onChange={(e) =>
+                            setAgreementForm((current) => ({
+                              ...current,
+                              amount: e.target.value,
+                            }))
+                          }
+                          required
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="actions">
+                    <button className="btn goldbtn" type="submit">
+                      حفظ اتفاق العمولة
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+
+            <div className="panel">
+              <div className="section-head">
+                <h2>تسجيل دفعة جديدة</h2>
+                <p className="muted">
+                  كل دفعة تحفظ كسجل مستقل ولا تحذف الدفعات السابقة.
+                </p>
+              </div>
+
+              {!paymentOptions.length ? (
+                <div className="empty">لا توجد اتفاقات عليها مبالغ متبقية للتحصيل.</div>
+              ) : (
+                <form onSubmit={registerFinancePayment}>
+                  <div className="two">
+                    <div className="field">
+                      <label>اتفاق العمولة</label>
+                      <select
+                        value={paymentRequestId}
+                        onChange={(e) => setPaymentRequestId(e.target.value)}
+                        required
+                      >
+                        <option value="">اختر الاتفاق</option>
+                        {paymentOptions.map((item) => (
+                          <option key={item.requestId} value={item.requestId}>
+                            {item.requestId} - {item.providerName} - المتبقي: {money(Number(item.amount || 0) - Number(item.collected || 0))}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label>مبلغ الدفعة بالجنيه</label>
+                      <input
+                        type="number"
+                        min="1"
+                        value={paymentAmount}
+                        onChange={(e) => setPaymentAmount(e.target.value)}
+                        required
+                      />
+                    </div>
+
+                    <div className="field full">
+                      <label>مرجع أو وصف إثبات التحصيل</label>
+                      <input
+                        value={paymentEvidence}
+                        onChange={(e) => setPaymentEvidence(e.target.value)}
+                        placeholder="رقم الإيصال أو مرجع التحويل أو وصف الإثبات"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="actions">
+                    <button className="btn goldbtn" type="submit">
+                      تسجيل الدفعة
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
 
             <div className="panel">
@@ -1668,6 +2222,10 @@ textarea {
                   </div>
                 );
               })}
+
+              {!commissions.length && (
+                <div className="empty">لا توجد حسابات مالية مسجلة بعد.</div>
+              )}
             </div>
 
             <div className="panel">
@@ -1692,7 +2250,7 @@ textarea {
 
                   <p>العمولة المتفق عليها: {money(c.amount)}</p>
                   <p>المحصل: {money(c.collected)}</p>
-                  <p>المتبقي: {money(Number(c.amount) - Number(c.collected))}</p>
+                  <p>المتبقي: {money(Number(c.amount || 0) - Number(c.collected || 0))}</p>
 
                   <h4 className="subheading">سجل الدفعات</h4>
 
@@ -1711,14 +2269,14 @@ textarea {
                   <p className="muted">
                     تاريخ الاتفاق: {c.agreementCreatedAt || "غير مسجل"}
                   </p>
-                  <p className="muted">آخر تحديث: {c.updatedAt}</p>
+                  <p className="muted">آخر تحديث: {c.updatedAt || "غير مسجل"}</p>
                 </div>
               ))}
             </div>
 
             <div className="warning">
               هذا سجل تجريبي محلي. كتابة رقم إيصال أو مرجع لا تعني التحقق من صحة التحصيل.
-              يجب الاحتفاظ بإثبات فعلي ومراجعة الحسابات.
+              لا تحذف الدفعات؛ عند وجود خطأ مالي يجب توثيق تسوية أو عكس محاسبي معتمد.
             </div>
           </>
         )}
@@ -1780,7 +2338,7 @@ textarea {
                   value={selectedProvider}
                   onChange={(e) => setSelectedProvider(e.target.value)}
                 >
-                  <option value="">اختر اسمك</option>
+                  <option value="">اختر اسم مقدم الخدمة</option>
                   {providers.map((name) => (
                     <option key={name}>{name}</option>
                   ))}
@@ -1835,7 +2393,7 @@ textarea {
         <br />
         من السودان إلى العالم 🌍
         <br />
-        النسخة التجريبية · جميع الحقوق محفوظة
+        الإيجابية شعارنا · النسخة التجريبية · جميع الحقوق محفوظة
       </footer>
     </div>
   );
