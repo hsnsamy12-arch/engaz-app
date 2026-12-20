@@ -1,0 +1,39 @@
+name: Validate Engaz dependencies
+
+on:
+  push:
+    branches:
+      - docs/current-implementation-status
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Regenerate complete lockfile
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+
+      - name: Verify clean dependency installation
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Upload generated lockfile
+        uses: actions/upload-artifact@v4
+        with:
+          name: engaz-generated-package-lock
+          path: package-lock.json
+          if-no-files-found: error
+          retention-days: 7
