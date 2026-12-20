@@ -1313,6 +1313,8 @@ textarea {
   .experience-metric strong { font-size: 21px; }
   .experience-metric span { font-size: 10px; }
 }
+
+@media(max-width:620px) {
   .top { padding: 19px 14px 0; }
 
   .brand h1 { font-size: 23px; }
