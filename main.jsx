@@ -207,12 +207,13 @@ function App() {
 
   function switchRole(nextRole) {
     setRole(nextRole);
-    setNotice("");
     setSearch("");
 
     if (nextRole === USER_ROLES.CUSTOMER) setActiveTab("home");
     if (nextRole === USER_ROLES.ADMIN) setActiveTab("dashboard");
     if (nextRole === USER_ROLES.PROVIDER) setActiveTab("provider");
+
+    setNotice("تنبيه: هذه معاينة للواجهات فقط. لا يوجد تسجيل دخول أو تحقق من الصلاحيات في هذه النسخة.");
   }
 
   function updateForm(event) {
@@ -1196,6 +1197,114 @@ textarea {
   font-size: 15px;
 }
 
+ .role-hint {
+  width: 100%;
+  color: #f4dca1;
+  font-size: 12px;
+  line-height: 1.8;
+  padding: 0 2px 3px;
+}
+
+.experience-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 20px 0 28px;
+}
+
+.experience-metric {
+  background: linear-gradient(145deg, #fff, #fbf8ef);
+  border: 1px solid #eadfca;
+  border-radius: 17px;
+  padding: 16px 13px;
+  text-align: center;
+  box-shadow: var(--shadow);
+}
+
+.experience-metric strong {
+  display: block;
+  color: var(--navy);
+  font-size: 25px;
+  font-weight: 900;
+  line-height: 1.4;
+}
+
+.experience-metric span {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.journey {
+  margin: 28px 0;
+  padding: 24px;
+  border-radius: 20px;
+  background: linear-gradient(135deg, #fff, #f8f5ec);
+  border: 1px solid #eadfca;
+}
+
+.journey h2 {
+  margin: 0 0 7px;
+  color: var(--navy);
+  font-size: 22px;
+  font-weight: 900;
+}
+
+.journey-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 13px;
+  margin-top: 18px;
+}
+
+.journey-step {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 15px;
+  padding: 17px;
+}
+
+.journey-step b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #f4dca1, #d6ad55);
+  color: var(--navy);
+  margin-bottom: 10px;
+}
+
+.journey-step strong {
+  color: var(--navy);
+  display: block;
+  margin-bottom: 5px;
+  font-weight: 900;
+}
+
+.journey-step p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.9;
+  margin: 0;
+}
+
+.home-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  background: #eef4fa;
+  border: 1px solid #d7e3ef;
+  color: #294765;
+  border-radius: 14px;
+  padding: 14px 16px;
+  margin: 20px 0;
+  font-size: 12px;
+  line-height: 1.9;
+}
+
+.home-note strong { color: var(--navy); }
+
 @media(max-width:620px) {
   .top { padding: 19px 14px 0; }
 
@@ -1280,24 +1389,25 @@ textarea {
             </p>
           </div>
 
-          <div className="rolebox">
+          <div className="rolebox" aria-label="معاينة واجهات المنصة">
+            <span className="role-hint">معاينة الواجهات — هذه الأزرار لا تمثل تسجيل دخول حقيقياً</span>
             <button
               className={role === USER_ROLES.CUSTOMER ? "selected" : ""}
               onClick={() => switchRole(USER_ROLES.CUSTOMER)}
             >
-              واجهة العميل
+              معاينة العميل
             </button>
             <button
               className={role === USER_ROLES.PROVIDER ? "selected" : ""}
               onClick={() => switchRole(USER_ROLES.PROVIDER)}
             >
-              مقدم الخدمة
+              معاينة مقدم الخدمة
             </button>
             <button
               className={role === USER_ROLES.ADMIN ? "selected" : ""}
               onClick={() => switchRole(USER_ROLES.ADMIN)}
             >
-              دخول الإدارة
+              معاينة الإدارة
             </button>
           </div>
 
@@ -1350,6 +1460,48 @@ textarea {
                 </button>
               </div>
             </section>
+
+            <section className="experience-strip" aria-label="أرقام منصة إنجاز">
+              <div className="experience-metric">
+                <strong>{services.length}</strong>
+                <span>مجالاً للخدمات</span>
+              </div>
+              <div className="experience-metric">
+                <strong>{skillCategories.length}</strong>
+                <span>مجالات للمهارات</span>
+              </div>
+              <div className="experience-metric">
+                <strong>{opportunityCategories.length}</strong>
+                <span>مسارات للفرص</span>
+              </div>
+            </section>
+
+            <section className="journey">
+              <h2>كيف تبدأ رحلتك مع إنجاز؟</h2>
+              <p className="muted">خطوات واضحة تربط احتياجك بمقدم الخدمة المناسب.</p>
+              <div className="journey-grid">
+                <article className="journey-step">
+                  <b>١</b>
+                  <strong>اختر الخدمة</strong>
+                  <p>تصفح المجالات وحدد نوع المساعدة التي تحتاج إليها.</p>
+                </article>
+                <article className="journey-step">
+                  <b>٢</b>
+                  <strong>أرسل التفاصيل</strong>
+                  <p>اكتب بيانات التواصل ووصفاً واضحاً لطلبك.</p>
+                </article>
+                <article className="journey-step">
+                  <b>٣</b>
+                  <strong>تابع حالة الطلب</strong>
+                  <p>احتفظ برقم الطلب وتابع تحديثاته من صفحة طلباتي.</p>
+                </article>
+              </div>
+            </section>
+
+            <div className="home-note">
+              <span aria-hidden="true">ℹ️</span>
+              <div><strong>شفافية إنجاز:</strong> هذه النسخة تحفظ الطلبات والبيانات محلياً على الجهاز. المزامنة بين الأجهزة وتسجيل الدخول الحقيقي وربط قاعدة البيانات ما زالت ضمن التطوير.</div>
+            </div>
 
             <div className="daily-message">
               <strong>رسالة إنجاز</strong>
