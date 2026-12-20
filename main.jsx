@@ -1306,6 +1306,13 @@ textarea {
 .home-note strong { color: var(--navy); }
 
 @media(max-width:620px) {
+  .journey { padding: 18px; }
+  .journey-grid { grid-template-columns: 1fr; }
+  .experience-strip { gap: 7px; }
+  .experience-metric { padding: 12px 7px; }
+  .experience-metric strong { font-size: 21px; }
+  .experience-metric span { font-size: 10px; }
+}
   .top { padding: 19px 14px 0; }
 
   .brand h1 { font-size: 23px; }
