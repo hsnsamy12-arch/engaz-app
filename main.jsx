@@ -4,6 +4,7 @@ import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
+import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -233,12 +234,17 @@ function App() {
         setRole(USER_ROLES.ADMIN);
         setActiveTab("dashboard");
         try {
-          const [adminRequests, approvedProviders] = await Promise.all([
+          const [adminRequests, approvedProviders, remoteCommissions] = await Promise.all([
             listAdminServiceRequests(),
             listApprovedProviders(),
+            listCommissionAgreements(),
           ]);
           if (active) {
             setRequests(adminRequests);
+            setCommissions((current) => {
+              const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
+              return [...remoteCommissions, ...localOnly];
+            });
             setRemoteProviders(approvedProviders);
             setProviders(approvedProviders.map((provider) => provider.business_name));
           }
@@ -466,7 +472,7 @@ function App() {
     );
   }
 
-  function createFinanceAgreement(event) {
+  async function createFinanceAgreement(event) {
     event.preventDefault();
 
     const request = requests.find(
@@ -521,9 +527,26 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let remoteAgreement = null;
+    if (isSupabaseConfigured) {
+      try {
+        remoteAgreement = await createCommissionAgreement(request, {
+          providerName: agreementForm.providerName,
+          type,
+          serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
+          rate: type === "نسبة مئوية" ? rate : 0,
+          amount,
+        });
+      } catch (error) {
+        showNotice(error.message || "تعذر حفظ اتفاق العمولة على الخادم.");
+        return;
+      }
+    }
 
     const record = {
       requestId: request.id,
+      databaseRequestId: request.databaseId || null,
+      agreementId: remoteAgreement?.id || null,
       providerName: agreementForm.providerName,
       type,
       serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
@@ -556,10 +579,12 @@ function App() {
     );
 
     setAgreementForm(initialAgreement);
-    showNotice("تم إنشاء اتفاق العمولة وربطه بالطلب.");
+    showNotice(isSupabaseConfigured
+      ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
+      : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
   }
 
-  function registerFinancePayment(event) {
+  async function registerFinancePayment(event) {
     event.preventDefault();
 
     const record = commissions.find(
@@ -593,14 +618,18 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let payment;
+    if (isSupabaseConfigured) {
+      try {
+        payment = await addCommissionPayment(record, amount, evidence);
+      } catch (error) {
+        showNotice(error.message || "تعذر تسجيل الدفعة على الخادم.");
+        return;
+      }
+    } else {
+      payment = { id: `PAY-${Date.now()}`, amount, evidence, date: now };
+    }
     const newCollected = oldCollected + amount;
-
-    const payment = {
-      id: `PAY-${Date.now()}`,
-      amount,
-      evidence,
-      date: now,
-    };
 
     setCommissions((current) =>
       current.map((item) =>
@@ -631,7 +660,9 @@ function App() {
 
     setPaymentAmount("");
     setPaymentEvidence("");
-    showNotice(`تم تسجيل دفعة بقيمة ${money(amount)}.`);
+    showNotice(isSupabaseConfigured
+      ? `تم تسجيل دفعة بقيمة ${money(amount)} على قاعدة البيانات.`
+      : `تم تسجيل دفعة بقيمة ${money(amount)} محلياً على هذا الجهاز فقط.`);
   }
 
   function addProvider(event) {
