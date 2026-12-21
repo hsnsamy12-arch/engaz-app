@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - docs/current-implementation-status
+      - feat/supabase-foundation
 
 permissions:
   contents: write
@@ -15,7 +16,7 @@ jobs:
       - name: Checkout branch
         uses: actions/checkout@v5
         with:
-          ref: docs/current-implementation-status
+          ref: ${{ github.ref_name }}
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -39,7 +40,7 @@ jobs:
           git add package-lock.json
           if ! git diff --cached --quiet; then
             git commit -m "build: regenerate complete npm lockfile"
-            git push origin HEAD:docs/current-implementation-status
+            git push origin HEAD:${GITHUB_REF_NAME}
           fi
 
       - name: Upload generated lockfile
