@@ -146,3 +146,17 @@ export async function assignRequestToProvider(request, provider) {
   if (error) throw error;
   return toLocalRequest(data);
 }
+
+export async function updateAdminRequestStatus(request, status) {
+  const client = requireSupabase();
+  const databaseId = request.databaseId || request.id;
+  const { data, error } = await client
+    .from("service_requests")
+    .update({ status })
+    .eq("id", databaseId)
+    .select("id, details, status, created_at, provider_id, provider_profiles(business_name)")
+    .single();
+
+  if (error) throw error;
+  return toLocalRequest(data);
+}
