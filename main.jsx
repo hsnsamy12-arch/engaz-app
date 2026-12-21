@@ -1,6 +1,8 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isSupabaseConfigured } from "./src/lib/supabase";
+import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -143,6 +145,14 @@ function App() {
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [authMode, setAuthMode] = useState("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [authProfile, setAuthProfile] = useState(null);
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -196,6 +206,27 @@ function App() {
   );
 
   const totalRemaining = totalDue - totalCollected;
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    getCurrentUserProfile().then((account) => {
+      if (!active || !account) return;
+      setAuthUser(account.user);
+      setAuthProfile(account.profile);
+      const accountRole = account.profile.role;
+      if (accountRole === "admin" || accountRole === "deputy_admin") {
+        setRole(USER_ROLES.ADMIN);
+        setActiveTab("dashboard");
+      } else if (accountRole === "provider") {
+        setRole(USER_ROLES.PROVIDER);
+        setActiveTab("provider");
+      }
+    }).catch(() => {
+      // A missing profile must not grant access to privileged screens.
+    });
+    return () => { active = false; };
+  }, []);
 
   function showNotice(message) {
     setNotice(message);
@@ -1280,26 +1311,28 @@ textarea {
             </p>
           </div>
 
-          <div className="rolebox">
-            <button
-              className={role === USER_ROLES.CUSTOMER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.CUSTOMER)}
-            >
-              واجهة العميل
-            </button>
-            <button
-              className={role === USER_ROLES.PROVIDER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.PROVIDER)}
-            >
-              مقدم الخدمة
-            </button>
-            <button
-              className={role === USER_ROLES.ADMIN ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.ADMIN)}
-            >
-              دخول الإدارة
-            </button>
-          </div>
+          <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
+            {authUser ? (
+              <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+                <div>
+                  <strong>{authProfile?.full_name || authUser.email}</strong>
+                  <div style={{fontSize:12,opacity:.8}}>حساب موثق · {authProfile?.role || "customer"}</div>
+                </div>
+                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
+              </div>
+            ) : (
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");}else if(accountRole==="provider"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+                <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
+                {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
+                <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
+                <input required type="password" minLength={8} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="كلمة المرور (8 أحرف على الأقل)" autoComplete={authMode==="signup"?"new-password":"current-password"} />
+                {authMode==="signup"&&<input value={authPhone} onChange={e=>setAuthPhone(e.target.value)} placeholder="رقم الهاتف (اختياري)" inputMode="tel" />}
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ المعالجة…":authMode==="signup"?"إنشاء الحساب":"تسجيل الدخول"}</button>
+                <button className="btn light" type="button" onClick={()=>setAuthMode(authMode==="signup"?"signin":"signup")}>{authMode==="signup"?"لدي حساب بالفعل":"إنشاء حساب جديد"}</button>
+                <small style={{gridColumn:"1/-1",opacity:.8}}>{isSupabaseConfigured?"اتصال الحسابات مهيأ. صلاحيات الإدارة تُقرأ من قاعدة البيانات ولا يمكن اختيارها يدوياً.":"واجهة المصادقة جاهزة؛ يلزم ضبط VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY لتفعيلها."}</small>
+              </form>
+            )}
+          </section>
 
           <nav className="nav" aria-label="القائمة الرئيسية">
             {navItems.map(([key, label]) => (
