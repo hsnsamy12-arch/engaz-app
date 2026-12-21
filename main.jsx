@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
-import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider } from "./src/lib/requests";
+import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -652,6 +652,26 @@ function App() {
     setProviders((current) => [...current, name]);
     setNewProvider("");
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
+  }
+
+  async function updateAdminRequestStatus(request, status) {
+    if (!isSupabaseConfigured) {
+      updateRequest(request.id, { status });
+      showNotice("تم تحديث الحالة محلياً على هذا الجهاز فقط.");
+      return;
+    }
+
+    try {
+      const savedRequest = await updateRemoteAdminRequestStatus(request, status);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم تحديث حالة الطلب على قاعدة البيانات.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث حالة الطلب على الخادم.");
+    }
   }
 
   async function assignRequestToProvider(request, provider) {
@@ -1881,7 +1901,7 @@ textarea {
                       <select
                         value={r.status}
                         onChange={(e) =>
-                          updateRequest(r.id, { status: e.target.value })
+                          void updateAdminRequestStatus(r, e.target.value)
                         }
                       >
                         {REQUEST_STATUSES.map((status) => (
