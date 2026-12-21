@@ -234,19 +234,25 @@ function App() {
         setRole(USER_ROLES.ADMIN);
         setActiveTab("dashboard");
         try {
-          const [adminRequests, approvedProviders, remoteCommissions] = await Promise.all([
+          const [adminRequests, approvedProviders] = await Promise.all([
             listAdminServiceRequests(),
             listApprovedProviders(),
-            listCommissionAgreements(),
           ]);
           if (active) {
             setRequests(adminRequests);
-            setCommissions((current) => {
-              const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
-              return [...remoteCommissions, ...localOnly];
-            });
             setRemoteProviders(approvedProviders);
             setProviders(approvedProviders.map((provider) => provider.business_name));
+          }
+          try {
+            const remoteCommissions = await listCommissionAgreements();
+            if (active) {
+              setCommissions((current) => {
+                const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
+                return [...remoteCommissions, ...localOnly];
+              });
+            }
+          } catch {
+            if (active) setNotice("تم تحميل الطلبات، لكن سجل العمولات يحتاج إلى تطبيق ترحيل قاعدة البيانات.");
           }
         } catch {
           if (active) setNotice("تعذر تحميل الطلبات أو مقدمي الخدمة من قاعدة البيانات.");
@@ -333,6 +339,10 @@ function App() {
   }
 
   function saveCommission(request) {
+    if (isSupabaseConfigured) {
+      showNotice("عند تفعيل Supabase، أنشئ اتفاق العمولة من صفحة العمولات والتحصيل حتى يُحفظ في سجل الخادم.");
+      return;
+    }
     const previous = commissions.find(
       (item) => item.requestId === request.id
     );
