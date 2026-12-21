@@ -101,7 +101,7 @@ export async function getCurrentUserProfile() {
   if (profile.role === "provider") {
     const { data: providerData, error: providerError } = await client
       .from("provider_profiles")
-      .select("business_name, approval_status")
+      .select("id, business_name, approval_status")
       .eq("user_id", authData.user.id)
       .maybeSingle();
     if (providerError) throw providerError;
