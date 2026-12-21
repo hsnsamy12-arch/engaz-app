@@ -211,7 +211,7 @@ function App() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
-    getCurrentUserProfile().then((account) => {
+    getCurrentUserProfile().then(async (account) => {
       if (!active || !account) return;
       setAuthUser(account.user);
       setAuthProfile(account.profile);
