@@ -96,7 +96,19 @@ export async function getCurrentUserProfile() {
     .single();
 
   if (profileError) throw profileError;
-  return { user: authData.user, profile };
+
+  let providerProfile = null;
+  if (profile.role === "provider") {
+    const { data: providerData, error: providerError } = await client
+      .from("provider_profiles")
+      .select("business_name, approval_status")
+      .eq("user_id", authData.user.id)
+      .maybeSingle();
+    if (providerError) throw providerError;
+    providerProfile = providerData;
+  }
+
+  return { user: authData.user, profile, providerProfile };
 }
 
 export function onAuthStateChange(callback) {
