@@ -66,7 +66,7 @@ export async function signInWithEmail({ email, password }) {
       const metadata = data.user.user_metadata || {};
       const { error: insertError } = await client.from("profiles").insert({
         id: data.user.id,
-        full_name: String(metadata.full_name || "").trim() || normalizedEmail,
+        full_name: String(metadata.full_name || "").trim() || String(data.user.email || "").trim(),
         phone: String(metadata.phone || "").trim(),
         role: "customer",
       });
