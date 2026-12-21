@@ -16,7 +16,8 @@ create table if not exists public.service_commission_agreements (
   created_by uuid not null references auth.users(id),
   created_at timestamptz not null default now(),
   check (
-    (calculation_type = 'نسبة مئوية' and service_value > 0 and rate > 0)
+    (calculation_type = 'نسبة مئوية' and service_value > 0 and rate > 0
+      and amount = round(service_value * rate / 100, 0))
     or
     (calculation_type <> 'نسبة مئوية' and service_value = 0 and rate = 0)
   )
@@ -38,7 +39,8 @@ create index if not exists service_commission_payments_agreement_idx
 alter table public.service_commission_agreements enable row level security;
 alter table public.service_commission_payments enable row level security;
 
-grant select, insert, update on public.service_commission_agreements to authenticated;
+grant select, insert on public.service_commission_agreements to authenticated;
+revoke update, delete, truncate on public.service_commission_agreements from anon, authenticated;
 grant select, insert on public.service_commission_payments to authenticated;
 revoke delete, truncate on public.service_commission_agreements from anon, authenticated;
 revoke update, delete, truncate on public.service_commission_payments from anon, authenticated;
@@ -58,12 +60,7 @@ begin
         and created_by = auth.uid()
       );
   end if;
-  if not exists (select 1 from pg_policies where schemaname='public' and tablename='service_commission_agreements' and policyname='commission_agreements_admin_update') then
-    create policy commission_agreements_admin_update on public.service_commission_agreements
-      for update to authenticated
-      using (public.current_user_role() in ('admin','deputy_admin'))
-      with check (public.current_user_role() in ('admin','deputy_admin'));
-  end if;
+
   if not exists (select 1 from pg_policies where schemaname='public' and tablename='service_commission_payments' and policyname='commission_payments_admin_read') then
     create policy commission_payments_admin_read on public.service_commission_payments
       for select to authenticated
