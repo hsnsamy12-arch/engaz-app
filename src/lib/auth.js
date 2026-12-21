@@ -1,0 +1,85 @@
+import { requireSupabase } from "./supabase";
+
+/**
+ * Create a customer account. The role is intentionally fixed to customer:
+ * elevated roles must be provisioned by a trusted administrator.
+ *
+ * A database trigger may create profiles automatically. If it does not,
+ * the insert below creates the basic customer profile under own-row RLS.
+ */
+export async function signUpCustomer({ email, password, fullName, phone }) {
+  const client = requireSupabase();
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  const normalizedName = String(fullName || "").trim();
+  const normalizedPhone = String(phone || "").trim();
+
+  if (!normalizedEmail || !password || !normalizedName) {
+    throw new Error("البريد الإلكتروني وكلمة المرور والاسم مطلوبة.");
+  }
+  if (String(password).length < 8) {
+    throw new Error("يجب ألا تقل كلمة المرور عن 8 أحرف.");
+  }
+
+  const { data, error } = await client.auth.signUp({
+    email: normalizedEmail,
+    password,
+    options: {
+      data: { full_name: normalizedName, phone: normalizedPhone },
+    },
+  });
+  if (error) throw error;
+
+  // If email confirmation is enabled, there may be no active session yet.
+  // The profile insert is deferred until the user confirms and signs in.
+  if (data.session && data.user) {
+    const { error: profileError } = await client.from("profiles").insert({
+      id: data.user.id,
+      full_name: normalizedName,
+      phone: normalizedPhone,
+      role: "customer",
+    });
+    if (profileError && profileError.code !== "23505") throw profileError;
+  }
+
+  return data;
+}
+
+export async function signInWithEmail({ email, password }) {
+  const client = requireSupabase();
+  const { data, error } = await client.auth.signInWithPassword({
+    email: String(email || "").trim().toLowerCase(),
+    password,
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function signOut() {
+  const client = requireSupabase();
+  const { error } = await client.auth.signOut();
+  if (error) throw error;
+}
+
+export async function getCurrentUserProfile() {
+  const client = requireSupabase();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) return null;
+
+  const { data: profile, error: profileError } = await client
+    .from("profiles")
+    .select("id, full_name, phone, role")
+    .eq("id", authData.user.id)
+    .single();
+
+  if (profileError) throw profileError;
+  return { user: authData.user, profile };
+}
+
+export function onAuthStateChange(callback) {
+  const client = requireSupabase();
+  const { data } = client.auth.onAuthStateChange((event, session) => {
+    callback({ event, session });
+  });
+  return () => data.subscription.unsubscribe();
+}
