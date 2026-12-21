@@ -3,6 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
+import { createServiceRequest, listMyServiceRequests } from "./src/lib/requests";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -214,6 +215,17 @@ function App() {
       if (!active || !account) return;
       setAuthUser(account.user);
       setAuthProfile(account.profile);
+      try {
+        const remoteRequests = await listMyServiceRequests();
+        if (active && remoteRequests.length) {
+          setRequests((current) => {
+            const localOnly = current.filter((item) => !remoteRequests.some((remote) => remote.id === item.id));
+            return [...remoteRequests, ...localOnly];
+          });
+        }
+      } catch {
+        if (active) setNotice("تعذر تحميل طلبات الحساب من الخادم حالياً.");
+      }
       const accountRole = account.profile.role;
       if (accountRole === "admin" || accountRole === "deputy_admin") {
         setRole(USER_ROLES.ADMIN);
@@ -251,11 +263,16 @@ function App() {
     setForm((current) => ({ ...current, [name]: value }));
   }
 
-  function submitRequest(event) {
+  async function submitRequest(event) {
     event.preventDefault();
 
     if (!form.name.trim() || !form.phone.trim() || !form.details.trim()) {
       showNotice("يرجى إدخال الاسم ورقم الهاتف وتفاصيل الطلب.");
+      return;
+    }
+
+    if (isSupabaseConfigured && !authUser) {
+      showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
       return;
     }
 
@@ -267,12 +284,20 @@ function App() {
       providerName: "",
     };
 
-    setRequests((current) => [request, ...current]);
-    setForm(initialForm);
-    setTrackingPhone(request.phone);
-    setActiveTab("requests");
-
-    showNotice(`تم حفظ طلبك. رقم الطلب: ${request.id}`);
+    try {
+      const savedRequest = isSupabaseConfigured
+        ? await createServiceRequest(request)
+        : request;
+      setRequests((current) => [savedRequest, ...current]);
+      setForm(initialForm);
+      setTrackingPhone(savedRequest.phone);
+      setActiveTab("requests");
+      showNotice(isSupabaseConfigured
+        ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
+        : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+    } catch (error) {
+      showNotice(error.message || "تعذر حفظ الطلب في قاعدة البيانات.");
+    }
   }
 
   function updateRequest(requestId, changes) {
@@ -1321,7 +1346,7 @@ textarea {
                 <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
               </div>
             ) : (
-              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");}else if(accountRole==="provider"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");}else if(accountRole==="provider"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
                 <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
                 {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
                 <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
@@ -1631,7 +1656,7 @@ textarea {
 
               <div className="actions">
                 <button className="btn goldbtn" type="submit">حفظ وإرسال الطلب</button>
-                <span className="muted">يُحفظ الطلب محلياً على هذا الجهاز في هذه النسخة التجريبية.</span>
+                <span className="muted">{isSupabaseConfigured ? "سيُحفظ الطلب في حسابك بعد تسجيل الدخول." : "يُحفظ الطلب محلياً على هذا الجهاز في النسخة التجريبية."}</span>
               </div>
             </form>
           </>
@@ -1642,7 +1667,7 @@ textarea {
             <div className="section-head">
               <h2>طلباتي</h2>
               <p className="muted">
-                أدخل رقم الهاتف الذي استخدمته عند تقديم الطلب لعرض الطلبات المحفوظة على هذا الجهاز.
+                {isSupabaseConfigured ? "طلبات حسابك تُحمّل من الخادم؛ استخدم رقم الهاتف لتصفية القائمة." : "أدخل رقم الهاتف الذي استخدمته لعرض الطلبات المحفوظة على هذا الجهاز."}
               </p>
             </div>
 
@@ -1673,7 +1698,7 @@ textarea {
             {!trackingPhone.trim() && <div className="empty">أدخل رقم هاتفك لعرض طلباتك.</div>}
 
             <p className="muted">
-              تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه.
+              {isSupabaseConfigured ? "الطلبات المرتبطة بحسابك تُقرأ من قاعدة البيانات، وتظل بيانات الطلبات القديمة المحلية محفوظة على الجهاز." : "تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه."}
             </p>
           </>
         )}
