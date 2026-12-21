@@ -51,6 +51,29 @@ export async function signInWithEmail({ email, password }) {
     password,
   });
   if (error) throw error;
+
+  // Email-confirmation projects create the profile after the first verified
+  // sign-in, when an authenticated session is available for own-row RLS.
+  if (data.user) {
+    const { data: existingProfile, error: lookupError } = await client
+      .from("profiles")
+      .select("id")
+      .eq("id", data.user.id)
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+
+    if (!existingProfile) {
+      const metadata = data.user.user_metadata || {};
+      const { error: insertError } = await client.from("profiles").insert({
+        id: data.user.id,
+        full_name: String(metadata.full_name || "").trim() || normalizedEmail,
+        phone: String(metadata.phone || "").trim(),
+        role: "customer",
+      });
+      if (insertError && insertError.code !== "23505") throw insertError;
+    }
+  }
+
   return data;
 }
 
