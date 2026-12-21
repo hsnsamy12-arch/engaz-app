@@ -54,3 +54,51 @@ export async function listMyServiceRequests() {
   if (error) throw error;
   return (data || []).map(toLocalRequest);
 }
+
+export async function listAssignedProviderRequests() {
+  const client = requireSupabase();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) return [];
+
+  const { data: provider, error: providerError } = await client
+    .from("provider_profiles")
+    .select("id")
+    .eq("user_id", authData.user.id)
+    .eq("approval_status", "approved")
+    .maybeSingle();
+
+  if (providerError) throw providerError;
+  if (!provider) return [];
+
+  const { data, error } = await client
+    .from("service_requests")
+    .select("id, details, status, created_at")
+    .eq("provider_id", provider.id)
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return (data || []).map(toLocalRequest);
+}
+
+export async function updateAssignedRequestStatus(request, status) {
+  if (!["قيد التنفيذ", "مكتمل"].includes(status)) {
+    throw new Error("حالة التنفيذ المطلوبة غير مسموحة.");
+  }
+
+  const client = requireSupabase();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
+
+  const databaseId = request.databaseId || request.id;
+  const { data, error } = await client
+    .from("service_requests")
+    .update({ status })
+    .eq("id", databaseId)
+    .select("id, details, status, created_at")
+    .single();
+
+  if (error) throw error;
+  return toLocalRequest(data);
+}
