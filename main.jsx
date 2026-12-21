@@ -189,12 +189,13 @@ function App() {
   }, [requests, trackingPhone]);
 
   const providerRequests = useMemo(() => {
+    if (role === USER_ROLES.PROVIDER && isSupabaseConfigured) {
+      // The provider request list is already scoped by provider_id and RLS.
+      return requests.filter((item) => Boolean(item.databaseId));
+    }
     if (!selectedProvider) return [];
-
-    return requests.filter(
-      (item) => item.providerName === selectedProvider
-    );
-  }, [requests, selectedProvider]);
+    return requests.filter((item) => item.providerName === selectedProvider);
+  }, [requests, selectedProvider, role]);
 
   const totalDue = commissions.reduce(
     (sum, item) => sum + Number(item.amount || 0),
