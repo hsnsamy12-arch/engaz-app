@@ -13,6 +13,8 @@ function toLocalRequest(row) {
     id: payload.id || row.id,
     databaseId: row.id,
     status: row.status === "pending" ? "قيد المراجعة" : row.status,
+    providerId: row.provider_id || null,
+    providerName: row.provider_profiles?.business_name || payload.providerName || "",
     createdAt: payload.createdAt || row.created_at,
   };
 }
@@ -97,6 +99,48 @@ export async function updateAssignedRequestStatus(request, status) {
     .update({ status })
     .eq("id", databaseId)
     .select("id, details, status, created_at")
+    .single();
+
+  if (error) throw error;
+  return toLocalRequest(data);
+}
+
+export async function listAdminServiceRequests() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from("service_requests")
+    .select("id, details, status, created_at, provider_id, provider_profiles(business_name)")
+    .order("created_at", { ascending: false });
+
+  if (error) throw error;
+  return (data || []).map(toLocalRequest);
+}
+
+export async function listApprovedProviders() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from("provider_profiles")
+    .select("id, business_name")
+    .eq("approval_status", "approved")
+    .order("business_name", { ascending: true });
+
+  if (error) throw error;
+  return data || [];
+}
+
+export async function assignRequestToProvider(request, provider) {
+  if (!provider?.id) throw new Error("اختر مقدم خدمة معتمداً.");
+
+  const client = requireSupabase();
+  const databaseId = request.databaseId || request.id;
+  const { data, error } = await client
+    .from("service_requests")
+    .update({
+      provider_id: provider.id,
+      status: "تم تحويله لمقدم الخدمة",
+    })
+    .eq("id", databaseId)
+    .select("id, details, status, created_at, provider_id, provider_profiles(business_name)")
     .single();
 
   if (error) throw error;
