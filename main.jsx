@@ -261,16 +261,6 @@ function App() {
     }
   }
 
-  function switchRole(nextRole) {
-    setRole(nextRole);
-    setNotice("");
-    setSearch("");
-
-    if (nextRole === USER_ROLES.CUSTOMER) setActiveTab("home");
-    if (nextRole === USER_ROLES.ADMIN) setActiveTab("dashboard");
-    if (nextRole === USER_ROLES.PROVIDER) setActiveTab("provider");
-  }
-
   function updateForm(event) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
@@ -2418,18 +2408,10 @@ textarea {
             </div>
 
             <div className="panel">
-              <div className="field">
-                <label>اسم مقدم الخدمة</label>
-                <select
-                  value={selectedProvider}
-                  onChange={(e) => setSelectedProvider(e.target.value)}
-                >
-                  <option value="">اختر اسم مقدم الخدمة</option>
-                  {providers.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </div>
+              <strong>الحساب المعتمد</strong>
+              <p>{authProfile?.full_name || authUser?.email}</p>
+              <p className="muted">{selectedProvider}</p>
+              <small className="muted">تظهر هنا الإحالات المسندة إلى حساب مقدم الخدمة الحالي فقط.</small>
             </div>
 
             {selectedProvider && providerRequests.length === 0 && (
