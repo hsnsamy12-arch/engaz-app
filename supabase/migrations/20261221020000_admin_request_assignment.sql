@@ -33,7 +33,18 @@ begin
       for update
       to authenticated
       using (public.current_user_role() in ('admin', 'deputy_admin'))
-      with check (public.current_user_role() in ('admin', 'deputy_admin'));
+      with check (
+        public.current_user_role() in ('admin', 'deputy_admin')
+        and (
+          provider_id is null
+          or exists (
+            select 1
+            from public.provider_profiles pp
+            where pp.id = service_requests.provider_id
+              and pp.approval_status = 'approved'
+          )
+        )
+      );
   end if;
 
   if not exists (
