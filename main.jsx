@@ -323,6 +323,15 @@ function App() {
       return;
     }
 
+    if (requestFiles.length > 5) {
+      showNotice("يمكن إرفاق خمسة ملفات كحد أقصى لكل طلب.");
+      return;
+    }
+    if (requestFiles.some((file) => file.size <= 0 || file.size > 10 * 1024 * 1024)) {
+      showNotice("يجب ألا يتجاوز حجم كل مرفق 10 ميجابايت.");
+      return;
+    }
+
     if (isSupabaseConfigured && !authUser) {
       showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
       return;
