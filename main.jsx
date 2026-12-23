@@ -12,6 +12,8 @@ const USER_ROLES = {
 const STORAGE_KEY = "engaz_saved_requests_v1";
 const COMMISSION_KEY = "engaz_commission_records_v1";
 const PROVIDERS_KEY = "engaz_providers_v1";
+// طلبات الانضمام التجريبية؛ لا تستبدل نظام المصادقة الحقيقي.
+const PROVIDER_APPLICATIONS_KEY = "engaz_provider_applications_v1";
 
 const REQUEST_STATUSES = [
   "قيد المراجعة",
@@ -136,6 +138,13 @@ function App() {
       "شركة الشرق الأوسط للتأمين",
     ])
   );
+  const [providerApplications, setProviderApplications] = useState(() =>
+    readStorage(PROVIDER_APPLICATIONS_KEY, [])
+  );
+  const [providerApplication, setProviderApplication] = useState({
+    fullName: "", phone: "", email: "", businessName: "",
+    service: services[0].title, location: "", description: "",
+  });
 
   const [selectedProvider, setSelectedProvider] = useState("");
   const [newProvider, setNewProvider] = useState("");
@@ -154,10 +163,11 @@ function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
       localStorage.setItem(PROVIDERS_KEY, JSON.stringify(providers));
+      localStorage.setItem(PROVIDER_APPLICATIONS_KEY, JSON.stringify(providerApplications));
     } catch {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
-  }, [requests, commissions, providers]);
+  }, [requests, commissions, providers, providerApplications]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -580,6 +590,51 @@ function App() {
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
+  function submitProviderApplication(event) {
+    event.preventDefault();
+    const data = Object.fromEntries(
+      Object.entries(providerApplication).map(([key, value]) => [key, String(value || "").trim()])
+    );
+    if (!data.fullName || !data.phone || !data.businessName || !data.location || !data.description) {
+      showNotice("يرجى استكمال الاسم والهاتف واسم النشاط والمنطقة ووصف الخدمة.");
+      return;
+    }
+    const normalizedPhone = data.phone.replace(/\\s+/g, "");
+    const duplicate = providerApplications.some((item) =>
+      item.phone.replace(/\\s+/g, "") === normalizedPhone && item.status !== "مرفوض"
+    );
+    if (duplicate) {
+      showNotice("يوجد طلب انضمام سابق بهذا الرقم قيد المراجعة أو معتمد.");
+      return;
+    }
+    const application = {
+      id: `PVA-${Date.now().toString().slice(-8)}`,
+      ...data,
+      status: "pending",
+      submittedAt: new Date().toLocaleString("ar-SD"),
+    };
+    setProviderApplications((current) => [application, ...current]);
+    setProviderApplication({ fullName: "", phone: "", email: "", businessName: "", service: services[0].title, location: "", description: "" });
+    setActiveTab("home");
+    showNotice("تم استلام طلب الانضمام محلياً. هذه نسخة تجريبية ولا تعني إنشاء حساب دخول أو اعتماداً فعلياً.");
+  }
+
+  function reviewProviderApplication(applicationId, decision) {
+    const application = providerApplications.find((item) => item.id === applicationId);
+    if (!application || !["approved", "rejected"].includes(decision)) return;
+    setProviderApplications((current) => current.map((item) =>
+      item.id === applicationId
+        ? { ...item, status: decision, reviewedAt: new Date().toLocaleString("ar-SD") }
+        : item
+    ));
+    if (decision === "approved" && !providers.includes(application.businessName)) {
+      setProviders((current) => [...current, application.businessName]);
+    }
+    showNotice(decision === "approved"
+      ? "تم اعتماد الطلب وإضافة النشاط إلى قائمة مقدمي الخدمات التجريبية."
+      : "تم رفض طلب الانضمام التجريبي.");
+  }
+
   function updateProviderStatus(request, status) {
     if (!["قيد التنفيذ", "مكتمل"].includes(status)) return;
 
@@ -613,6 +668,7 @@ function App() {
     ["manage", "إدارة الطلبات"],
     ["finance", "العمولات والتحصيل"],
     ["providers", "مقدمو الخدمات"],
+    ["provider-applications", "طلبات الانضمام"],
   ];
 
   const providerNav = [
@@ -1325,6 +1381,28 @@ textarea {
           </div>
         )}
 
+        {role === USER_ROLES.CUSTOMER && activeTab === "provider-register" && (
+          <>
+            <div className="section-head">
+              <h2>التسجيل كمقدم خدمة</h2>
+              <p className="muted">أرسل بيانات نشاطك لمراجعتها من إدارة إنجاز.</p>
+            </div>
+            <form className="panel" onSubmit={submitProviderApplication}>
+              <div className="two">
+                <div className="field"><label>الاسم الكامل *</label><input value={providerApplication.fullName} onChange={(e) => setProviderApplication((v) => ({ ...v, fullName: e.target.value }))} required /></div>
+                <div className="field"><label>رقم الهاتف *</label><input type="tel" value={providerApplication.phone} onChange={(e) => setProviderApplication((v) => ({ ...v, phone: e.target.value }))} required /></div>
+                <div className="field"><label>البريد الإلكتروني (اختياري)</label><input type="email" value={providerApplication.email} onChange={(e) => setProviderApplication((v) => ({ ...v, email: e.target.value }))} /></div>
+                <div className="field"><label>اسم الشركة أو النشاط *</label><input value={providerApplication.businessName} onChange={(e) => setProviderApplication((v) => ({ ...v, businessName: e.target.value }))} required /></div>
+                <div className="field"><label>مجال الخدمة *</label><select value={providerApplication.service} onChange={(e) => setProviderApplication((v) => ({ ...v, service: e.target.value }))}>{services.map((item) => <option key={item.title} value={item.title}>{item.title}</option>)}</select></div>
+                <div className="field"><label>الولاية والمدينة *</label><input value={providerApplication.location} onChange={(e) => setProviderApplication((v) => ({ ...v, location: e.target.value }))} required /></div>
+                <div className="field full"><label>وصف الخدمات والخبرة *</label><textarea rows="4" value={providerApplication.description} onChange={(e) => setProviderApplication((v) => ({ ...v, description: e.target.value }))} required /></div>
+              </div>
+              <div className="warning">هذه المرحلة تحفظ طلباً تجريبياً على الجهاز فقط. لا ترفع مستندات حساسة هنا؛ سيُربط النموذج لاحقاً بالمصادقة والتخزين الخاص في Supabase.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit">إرسال طلب الانضمام</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
+            </form>
+          </>
+        )}
+
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
           <>
             <section className="panel welcome-panel">
@@ -1339,6 +1417,7 @@ textarea {
                 ويصبح لكل مهارة مكان.
               </p>
               <div className="welcome-actions">
+                <button className="btn light" onClick={() => setActiveTab("provider-register")}>انضم كمقدم خدمة</button>
                 <button className="btn goldbtn" onClick={() => setActiveTab("services")}>
                   استعرض الخدمات
                 </button>
@@ -2278,6 +2357,25 @@ textarea {
               هذا سجل تجريبي محلي. كتابة رقم إيصال أو مرجع لا تعني التحقق من صحة التحصيل.
               لا تحذف الدفعات؛ عند وجود خطأ مالي يجب توثيق تسوية أو عكس محاسبي معتمد.
             </div>
+          </>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "provider-applications" && (
+          <>
+            <div className="section-head"><h2>طلبات انضمام مقدمي الخدمات</h2><p className="muted">راجع البيانات قبل إضافة النشاط إلى القائمة التجريبية.</p></div>
+            {!providerApplications.length && <div className="empty">لا توجد طلبات انضمام حتى الآن.</div>}
+            {providerApplications.map((application) => (
+              <article className="panel request" key={application.id}>
+                <h3>{application.businessName}</h3>
+                <span className="tag">{application.status === "pending" ? "بانتظار المراجعة" : application.status === "approved" ? "معتمد تجريبياً" : "مرفوض"}</span>
+                <p>مقدم الطلب: {application.fullName}</p><p>الهاتف: {application.phone}</p>
+                {application.email && <p>البريد الإلكتروني: {application.email}</p>}
+                <p>مجال الخدمة: {application.service}</p><p>المنطقة: {application.location}</p><p>{application.description}</p>
+                <p className="muted">تاريخ الإرسال: {application.submittedAt}</p>
+                {application.status === "pending" && <div className="actions"><button className="btn goldbtn" onClick={() => reviewProviderApplication(application.id, "approved")}>اعتماد تجريبي</button><button className="btn light" onClick={() => reviewProviderApplication(application.id, "rejected")}>رفض الطلب</button></div>}
+              </article>
+            ))}
+            <div className="warning">المراجعة والاعتماد هنا محليان وتجريبيان فقط، ولا يمنحان حساب دخول أو صلاحية فعلية. الاعتماد الإنتاجي يتطلب Supabase Auth وسياسات RLS.</div>
           </>
         )}
 
