@@ -69,9 +69,9 @@ create policy provider_profiles_admin_review
 on public.provider_profiles
 for update
 to authenticated
-using ((select public.current_user_role()) = 'admin')
+using ((select public.current_user_role()) in ('admin', 'deputy_admin'))
 with check (
-  (select public.current_user_role()) = 'admin'
+  (select public.current_user_role()) in ('admin', 'deputy_admin')
   and approval_status in ('pending', 'approved', 'rejected')
 );
 
@@ -92,15 +92,15 @@ create policy service_requests_admin_read
 on public.service_requests
 for select
 to authenticated
-using ((select public.current_user_role()) = 'admin');
+using ((select public.current_user_role()) in ('admin', 'deputy_admin'));
 
 drop policy if exists service_requests_admin_update on public.service_requests;
 create policy service_requests_admin_update
 on public.service_requests
 for update
 to authenticated
-using ((select public.current_user_role()) = 'admin')
-with check ((select public.current_user_role()) = 'admin');
+using ((select public.current_user_role()) in ('admin', 'deputy_admin'))
+with check ((select public.current_user_role()) in ('admin', 'deputy_admin'));
 
 -- Ensure the public directory exposes only approved provider rows through RLS.
 -- The base table contains contact information: only public_phone is intended
