@@ -93,6 +93,16 @@ export async function sendPasswordResetEmail({ email }) {
   if (error) throw error;
 }
 
+export async function updatePassword({ password }) {
+  const client = requireSupabase();
+  if (!password || String(password).length < 8) {
+    throw new Error("يجب ألا تقل كلمة المرور الجديدة عن 8 أحرف.");
+  }
+  const { data, error } = await client.auth.updateUser({ password: String(password) });
+  if (error) throw error;
+  return data;
+}
+
 export async function signOut() {
   const client = requireSupabase();
   const { error } = await client.auth.signOut();
