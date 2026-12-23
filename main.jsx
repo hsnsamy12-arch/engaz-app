@@ -1188,6 +1188,22 @@ textarea {
   margin: 12px 0;
 }
 
+
+.welcome-profile {
+  display:flex; align-items:center; gap:16px; margin:0 0 22px;
+  padding:14px 16px; border:1px solid #d6ad55; border-radius:18px;
+  background:linear-gradient(110deg,#102b50,#173d70); color:#fff;
+}
+.welcome-profile img {
+  width:104px; height:124px; object-fit:cover; object-position:center 24%;
+  border:3px solid #d6ad55; border-radius:14px; flex:0 0 auto;
+}
+.welcome-profile-copy { min-width:0; }
+.welcome-profile-copy strong { display:block; color:#f4dca1; font-size:19px; margin-bottom:7px; }
+.welcome-profile-copy span { display:block; line-height:1.9; color:#fff; }
+.welcome-flag { display:inline-flex; align-items:center; gap:8px; margin-top:8px; color:#f4dca1; font-weight:800; }
+@media(max-width:520px){ .welcome-profile{gap:11px;padding:11px}.welcome-profile img{width:82px;height:104px}.welcome-profile-copy strong{font-size:16px}.welcome-profile-copy span{font-size:13px} }
+
 .welcome-panel {
   background:
     radial-gradient(circle at 10% 10%, #d6ad5520, transparent 35%),
@@ -1406,6 +1422,14 @@ textarea {
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
           <>
             <section className="panel welcome-panel">
+              <div className="welcome-profile">
+                <img src="data:image/jpeg;base64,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" alt="صورة مدير منصة إنجاز سامي حسن العوض الفحل" />
+                <div className="welcome-profile-copy">
+                  <strong>سامي حسن العوض الفحل</strong>
+                  <span>مدير منصة إنجاز</span>
+                  <span className="welcome-flag"><span aria-hidden="true">🇸🇩</span> من السودان إلى العالم</span>
+                </div>
+              </div>
               <span className="welcome-label">الإيجابية شعارنا</span>
               <h2>مرحباً بك في إنجاز</h2>
               <p>
