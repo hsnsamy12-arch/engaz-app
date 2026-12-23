@@ -163,6 +163,7 @@ function App() {
   const [providerDescription, setProviderDescription] = useState("");
   const [providerApplication, setProviderApplication] = useState(null);
   const [providerApplications, setProviderApplications] = useState([]);
+  const [providerApplicationsUnavailable, setProviderApplicationsUnavailable] = useState(false);
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -300,7 +301,9 @@ function App() {
     try {
       const applications = await listProviderApplications();
       setProviderApplications(applications);
+      setProviderApplicationsUnavailable(false);
     } catch {
+      setProviderApplicationsUnavailable(true);
       setNotice("تعذر عرض طلبات الانضمام؛ يلزم التأكد من صلاحية قراءة الإدارة في RLS. لم يتم تغيير أي صلاحيات.");
     }
   }
@@ -2573,7 +2576,7 @@ textarea {
               <div className="panel">
                 <h3>طلبات الانضمام الواردة</h3>
                 <p className="muted">قائمة مراجعة للمدير ونائب المدير. أزرار الاعتماد والرفض ستُفعّل بعد اعتماد ترحيل صلاحيات المراجعة في Supabase.</p>
-                {!providerApplications.length && <div className="empty">لا توجد طلبات انضمام ظاهرة حالياً.</div>}
+                {providerApplicationsUnavailable ? <div className="empty">قائمة الطلبات غير متاحة حتى تفعيل سياسة قراءة الإدارة.</div> : !providerApplications.length && <div className="empty">لا توجد طلبات انضمام معلقة حالياً.</div>}
                 {providerApplications.map((application) => (
                   <article className="record" key={application.id}>
                     <h3>{application.business_name}</h3>
