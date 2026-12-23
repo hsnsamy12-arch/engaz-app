@@ -41,7 +41,7 @@ alter table public.provider_profiles
 -- Applicants can edit only their own business details while pending.
 -- Existing ownership and approval_status checks remain in force.
 revoke select on public.provider_profiles from anon, authenticated;
-grant select (id, business_name, description, service_title, location, public_phone, approval_status)
+grant select (id, business_name, description, service_title, location, public_phone)
   on public.provider_profiles to anon, authenticated;
 grant insert on public.provider_profiles to authenticated;
 grant update (business_name, description, service_title, location, public_phone)
