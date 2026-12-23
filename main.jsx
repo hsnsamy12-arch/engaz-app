@@ -249,17 +249,16 @@ function App() {
         setRole(USER_ROLES.ADMIN);
         setActiveTab("dashboard");
         try {
-          const [adminRequests, approvedProviders, pendingProviderApplications] = await Promise.all([
+          const [adminRequests, approvedProviders] = await Promise.all([
             listAdminServiceRequests(),
             listApprovedProviders(),
-            listProviderApplications(),
           ]);
           if (active) {
             setRequests(adminRequests);
             setRemoteProviders(approvedProviders);
             setProviders(approvedProviders.map((provider) => provider.business_name));
-            setProviderApplications(pendingProviderApplications);
           }
+          refreshProviderApplications();
           try {
             const remoteCommissions = await listCommissionAgreements();
             if (active) {
@@ -296,6 +295,15 @@ function App() {
     });
     return () => { active = false; unsubscribeAuth(); };
   }, []);
+
+  async function refreshProviderApplications() {
+    try {
+      const applications = await listProviderApplications();
+      setProviderApplications(applications);
+    } catch {
+      setNotice("تعذر عرض طلبات الانضمام؛ يلزم التأكد من صلاحية قراءة الإدارة في RLS. لم يتم تغيير أي صلاحيات.");
+    }
+  }
 
   async function handlePasswordRecovery(event) {
     event.preventDefault();
@@ -1551,7 +1559,7 @@ textarea {
               )}
               </>
             ) : (
-              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders,pendingProviderApplications]=await Promise.all([listAdminServiceRequests(),listApprovedProviders(),listProviderApplications()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));setProviderApplications(pendingProviderApplications);}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));refreshProviderApplications();}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
                 <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
                 {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
                 <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
