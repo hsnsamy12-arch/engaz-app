@@ -100,6 +100,12 @@ const INSURANCE_COMPANIES = [
   "أفريقانو للتأمين",
 ];
 const BUS_COMPANIES = ["أرسنال", "وطنية", "حدباي"];
+// قائمة أولية وفق أحدث بيانات شهادات المشغلين المتاحة؛ لا تؤكد توفر رحلات.
+const AIRLINE_COMPANIES = [
+  "سودانير – الخطوط الجوية السودانية",
+  "بدر للطيران",
+  "تاركو للطيران",
+];
 const OTHER_ENTITY_OPTION = "__other__";
 
 const initialForm = {
@@ -338,18 +344,21 @@ function App() {
 
     const needsInsuranceCompany = form.service === "التأمين والمركبات";
     const needsBusCompany = form.service === "السفر البري";
+    const needsAirline = form.service === "حجز تذاكر الطيران";
     const entityOptions = needsInsuranceCompany
       ? INSURANCE_COMPANIES
       : needsBusCompany
         ? BUS_COMPANIES
-        : [];
+        : needsAirline
+          ? AIRLINE_COMPANIES
+          : [];
     const needsEntityChoice = entityOptions.length > 0;
     const selectedEntity = form.selectedEntity === OTHER_ENTITY_OPTION
       ? form.otherEntityName.trim()
       : form.selectedEntity;
 
     if (needsEntityChoice && (!form.selectedEntity || !selectedEntity)) {
-      showNotice("يرجى اختيار شركة التأمين أو شركة الباص، أو كتابة اسم الجهة الأخرى.");
+      showNotice("يرجى اختيار الجهة المناسبة أو كتابة اسمها في خيار جهة أخرى.");
       return;
     }
 
@@ -1814,11 +1823,15 @@ textarea {
                   </select>
                 </div>
 
-                {(form.service === "التأمين والمركبات" || form.service === "السفر البري") && (
+                {(form.service === "التأمين والمركبات" || form.service === "السفر البري" || form.service === "حجز تذاكر الطيران") && (
                   <>
                     <div className="field">
                       <label htmlFor="selectedEntity">
-                        {form.service === "التأمين والمركبات" ? "شركة التأمين" : "شركة الباص"}
+                        {form.service === "التأمين والمركبات"
+                          ? "شركة التأمين"
+                          : form.service === "السفر البري"
+                            ? "شركة الباص"
+                            : "شركة الطيران"}
                       </label>
                       <select
                         id="selectedEntity"
@@ -1827,8 +1840,19 @@ textarea {
                         onChange={updateForm}
                         required
                       >
-                        <option value="">اختر {form.service === "التأمين والمركبات" ? "شركة التأمين" : "شركة الباص"}</option>
-                        {(form.service === "التأمين والمركبات" ? INSURANCE_COMPANIES : BUS_COMPANIES).map((company) => (
+                        <option value="">
+                          اختر {form.service === "التأمين والمركبات"
+                            ? "شركة التأمين"
+                            : form.service === "السفر البري"
+                              ? "شركة الباص"
+                              : "شركة الطيران"}
+                        </option>
+                        {(form.service === "التأمين والمركبات"
+                          ? INSURANCE_COMPANIES
+                          : form.service === "السفر البري"
+                            ? BUS_COMPANIES
+                            : AIRLINE_COMPANIES
+                        ).map((company) => (
                           <option key={company} value={company}>{company}</option>
                         ))}
                         <option value={OTHER_ENTITY_OPTION}>جهة أخرى (اكتب الاسم)</option>
@@ -1843,7 +1867,7 @@ textarea {
                           value={form.otherEntityName}
                           onChange={updateForm}
                           required
-                          placeholder="اكتب اسم شركة التأمين أو الباص"
+                          placeholder="اكتب اسم شركة التأمين أو الباص أو الطيران"
                         />
                       </div>
                     )}
