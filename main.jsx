@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, onAuthStateChange, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer, updatePassword } from "./src/lib/auth";
-import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
+import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus, uploadServiceRequestAttachments, listServiceRequestAttachments, reviewServiceRequestAttachment, createServiceRequestAttachmentUrl } from "./src/lib/requests";
 import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
 const USER_ROLES = {
@@ -164,6 +164,7 @@ function App() {
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
   const [selectedAttachments, setSelectedAttachments] = useState([]);
+  const [attachmentsByRequest, setAttachmentsByRequest] = useState({});
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
@@ -203,6 +204,26 @@ function App() {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
   }, [requests, commissions, providers]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || role !== USER_ROLES.ADMIN || activeTab !== "manage") return undefined;
+    let active = true;
+    const loadAttachments = async () => {
+      try {
+        const entries = await Promise.all(
+          requests.filter((request) => request.databaseId).map(async (request) => [
+            request.id,
+            await listServiceRequestAttachments(request.databaseId),
+          ])
+        );
+        if (active) setAttachmentsByRequest(Object.fromEntries(entries));
+      } catch (error) {
+        if (active) showNotice(error.message || "تعذر تحميل مرفقات الطلبات.");
+      }
+    };
+    void loadAttachments();
+    return () => { active = false; };
+  }, [role, activeTab, requests]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -420,8 +441,8 @@ function App() {
       return;
     }
 
-    if (selectedAttachments.length) {
-      showNotice("ميزة رفع المرفقات الآمن لم تُفعّل بعد. لم يتم رفع الملفات؛ أزل المرفقات المختارة لإرسال الطلب الآن.");
+    if (selectedAttachments.length && !isSupabaseConfigured) {
+      showNotice("رفع المرفقات يتطلب تفعيل اتصال Supabase أولاً. لم يتم رفع الملفات.");
       return;
     }
 
@@ -464,14 +485,51 @@ function App() {
         ? await createServiceRequest(request)
         : request;
       setRequests((current) => [savedRequest, ...current]);
-      setForm(initialForm);
       setTrackingPhone(savedRequest.phone);
       setActiveTab("requests");
-      showNotice(isSupabaseConfigured
-        ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
-        : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+
+      if (selectedAttachments.length) {
+        try {
+          await uploadServiceRequestAttachments(savedRequest, selectedAttachments);
+          setSelectedAttachments([]);
+          setForm(initialForm);
+          showNotice(`تم حفظ الطلب ورفع المرفقات بأمان إلى مساحة المراجعة. ستظل مخفية عن مقدم الخدمة حتى اعتمادها. رقم الطلب: ${savedRequest.id}`);
+        } catch (attachmentError) {
+          showNotice(`تم حفظ الطلب رقم ${savedRequest.id}، لكن تعذر إكمال رفع المرفقات: ${attachmentError.message || "خطأ غير معروف"}. احتفظ بالملفات وأعد المحاولة بعد مراجعة حالة الطلب.`);
+          return;
+        }
+      } else {
+        setForm(initialForm);
+        showNotice(isSupabaseConfigured
+          ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
+          : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+      }
     } catch (error) {
       showNotice(error.message || "تعذر حفظ الطلب في قاعدة البيانات.");
+    }
+  }
+
+  async function openRequestAttachment(attachment) {
+    try {
+      const signedUrl = await createServiceRequestAttachmentUrl(attachment);
+      window.open(signedUrl, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      showNotice(error.message || "تعذر فتح المرفق. تحقق من صلاحيات الحساب.");
+    }
+  }
+
+  async function setAttachmentReview(attachment, reviewStatus) {
+    try {
+      const updated = await reviewServiceRequestAttachment(attachment.id, reviewStatus);
+      setAttachmentsByRequest((current) => ({
+        ...current,
+        [requests.find((request) => request.databaseId === updated.request_id)?.id]: (
+          current[requests.find((request) => request.databaseId === updated.request_id)?.id] || []
+        ).map((item) => item.id === updated.id ? { ...item, ...updated } : item),
+      }));
+      showNotice(reviewStatus === "approved" ? "تم اعتماد المرفق." : "تم رفض المرفق.");
+    } catch (error) {
+      showNotice(error.message || "تعذرت مراجعة المرفق.");
     }
   }
 
@@ -2003,7 +2061,7 @@ textarea {
                     aria-describedby="attachmentHelp"
                   />
                   <small id="attachmentHelp" className="muted">
-                    اختيار ومعاينة أولية فقط حالياً. لا تُرفع الملفات إلى الخادم قبل تفعيل التخزين الخاص ومراجعته. الحد الأقصى 5 ملفات، و10 ميغابايت للملف.
+                    سيتم رفع الملفات إلى مساحة خاصة عند إرسال الطلب، وتظل بانتظار مراجعة الإدارة قبل إتاحتها لمقدم الخدمة. الحد الأقصى 5 ملفات، و10 ميغابايت للملف.
                   </small>
                   {selectedAttachments.length > 0 && (
                     <ul style={{margin:"10px 0 0",paddingRight:20}}>
@@ -2191,6 +2249,35 @@ textarea {
                   <p>العميل: {r.name} · الهاتف: {r.phone}</p>
                   <p>المنطقة: {r.location || "غير محددة"}</p>
                   <p>{r.details}</p>
+
+                  {isSupabaseConfigured && (
+                    <div className="panel" style={{marginTop:12}}>
+                      <h4>مرفقات الطلب ومراجعتها</h4>
+                      {(attachmentsByRequest[r.id] || []).length === 0 && (
+                        <p className="muted">لا توجد مرفقات مسجلة لهذا الطلب.</p>
+                      )}
+                      {(attachmentsByRequest[r.id] || []).map((attachment) => (
+                        <div key={attachment.id} style={{display:"flex",gap:8,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",padding:"8px 0",borderBottom:"1px solid #e6e9ef"}}>
+                          <div>
+                            <strong>{attachment.original_name}</strong>
+                            <p className="muted">{(attachment.size_bytes / (1024 * 1024)).toFixed(2)} MB · {
+                              attachment.review_status === "pending" ? "بانتظار المراجعة" :
+                              attachment.review_status === "approved" ? "معتمد" : "مرفوض"
+                            }</p>
+                          </div>
+                          <div className="actions">
+                            <button type="button" className="btn light" onClick={() => void openRequestAttachment(attachment)}>معاينة آمنة</button>
+                            {attachment.review_status === "pending" && (
+                              <>
+                                <button type="button" className="btn goldbtn" onClick={() => void setAttachmentReview(attachment, "approved")}>اعتماد</button>
+                                <button type="button" className="btn light" onClick={() => void setAttachmentReview(attachment, "rejected")}>رفض</button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="two">
                     <div className="field">
