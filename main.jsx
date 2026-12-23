@@ -163,6 +163,7 @@ function App() {
   const [remoteProviders, setRemoteProviders] = useState([]);
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
+  const [selectedAttachments, setSelectedAttachments] = useState([]);
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
@@ -329,6 +330,50 @@ function App() {
     }));
   }
 
+  function handleAttachmentChange(event) {
+    const incoming = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!incoming.length) return;
+
+    const allowedExtensions = ["jpg", "jpeg", "png", "webp", "pdf"];
+    const maxSize = 10 * 1024 * 1024;
+    const accepted = [];
+    for (const file of incoming) {
+      const extension = file.name.split(".").pop()?.toLowerCase() || "";
+      if (!allowedExtensions.includes(extension)) {
+        showNotice("نوع الملف غير مدعوم. المسموح: JPG وPNG وWebP وPDF فقط.");
+        continue;
+      }
+      if (file.size > maxSize) {
+        showNotice("حجم الملف يتجاوز الحد المسموح (10 ميغابايت).");
+        continue;
+      }
+      accepted.push(file);
+    }
+
+    setSelectedAttachments((current) => {
+      const combined = [...current, ...accepted];
+      const unique = combined.filter((file, index) =>
+        combined.findIndex((candidate) =>
+          candidate.name === file.name &&
+          candidate.size === file.size &&
+          candidate.lastModified === file.lastModified
+        ) === index
+      );
+      if (unique.length > 5) {
+        showNotice("الحد الأقصى خمسة ملفات لكل طلب.");
+        return unique.slice(0, 5);
+      }
+      return unique;
+    });
+  }
+
+  function removeAttachment(indexToRemove) {
+    setSelectedAttachments((current) =>
+      current.filter((_, index) => index !== indexToRemove)
+    );
+  }
+
   async function submitRequest(event) {
     event.preventDefault();
 
@@ -339,6 +384,11 @@ function App() {
 
     if (isSupabaseConfigured && !authUser) {
       showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
+      return;
+    }
+
+    if (selectedAttachments.length) {
+      showNotice("ميزة رفع المرفقات الآمن لم تُفعّل بعد. لم يتم رفع الملفات؛ أزل المرفقات المختارة لإرسال الطلب الآن.");
       return;
     }
 
@@ -1907,6 +1957,33 @@ textarea {
                 <div className="field full">
                   <label htmlFor="details">تفاصيل الطلب</label>
                   <textarea id="details" name="details" value={form.details} onChange={updateForm} required placeholder="اكتب تفاصيل الخدمة والمعلومات الضرورية..." />
+                </div>
+
+                <div className="field full">
+                  <label htmlFor="requestAttachments">مرفقات الطلب (صور أو PDF)</label>
+                  <input
+                    id="requestAttachments"
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                    multiple
+                    onChange={handleAttachmentChange}
+                    aria-describedby="attachmentHelp"
+                  />
+                  <small id="attachmentHelp" className="muted">
+                    اختيار ومعاينة أولية فقط حالياً. لا تُرفع الملفات إلى الخادم قبل تفعيل التخزين الخاص ومراجعته. الحد الأقصى 5 ملفات، و10 ميغابايت للملف.
+                  </small>
+                  {selectedAttachments.length > 0 && (
+                    <ul style={{margin:"10px 0 0",paddingRight:20}}>
+                      {selectedAttachments.map((file,index) => (
+                        <li key={file.name + "-" + file.lastModified + "-" + index} style={{marginBottom:6}}>
+                          <span>{file.name} — {(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+                          <button type="button" className="btn light" style={{marginRight:8,padding:"3px 9px"}} onClick={() => removeAttachment(index)}>
+                            إزالة
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               </div>
 
