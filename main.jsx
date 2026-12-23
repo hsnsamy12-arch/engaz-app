@@ -146,15 +146,15 @@ function App() {
   const [activeTab, setActiveTab] = useState("home");
 
   const [requests, setRequests] = useState(() =>
-    readStorage(STORAGE_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(STORAGE_KEY, [])
   );
 
   const [commissions, setCommissions] = useState(() =>
-    readStorage(COMMISSION_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(COMMISSION_KEY, [])
   );
 
   const [providers, setProviders] = useState(() =>
-    readStorage(PROVIDERS_KEY, [
+    isSupabaseConfigured ? [] : readStorage(PROVIDERS_KEY, [
       "محمد ود الفحل",
       "شركة الشرق الأوسط للتأمين",
     ])
@@ -198,6 +198,9 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // Remote account data must never be written into shared legacy device keys.
+    // Keep all three keys intact for a later reviewed migration.
+    if (isSupabaseConfigured) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
