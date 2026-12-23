@@ -4,11 +4,14 @@ on:
   pull_request:
     branches:
       - main
+      - feat/auth-password-recovery
+      - feat/supabase-foundation
   push:
     branches:
       - main
       - docs/current-implementation-status
       - feat/supabase-foundation
+      - fix/complete-auth-provider-flow
   workflow_dispatch:
 
 permissions:
