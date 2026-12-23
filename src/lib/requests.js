@@ -84,8 +84,12 @@ export async function listAssignedProviderRequests() {
 }
 
 export async function updateAssignedRequestStatus(request, status) {
-  if (!["قيد التنفيذ", "مكتمل"].includes(status)) {
-    throw new Error("حالة التنفيذ المطلوبة غير مسموحة.");
+  const allowedNextStatus = {
+    "تم تحويله لمقدم الخدمة": "قيد التنفيذ",
+    "قيد التنفيذ": "مكتمل",
+  };
+  if (allowedNextStatus[request.status] !== status) {
+    throw new Error("انتقال الحالة غير مسموح. يجب بدء التنفيذ قبل إكمال الطلب.");
   }
 
   const client = requireSupabase();
@@ -148,6 +152,18 @@ export async function assignRequestToProvider(request, provider) {
 }
 
 export async function updateAdminRequestStatus(request, status) {
+  const allowedStatuses = [
+    "قيد المراجعة",
+    "تم قبول الطلب",
+    "تم تحويله لمقدم الخدمة",
+    "قيد التنفيذ",
+    "مكتمل",
+    "مرفوض",
+  ];
+  if (!allowedStatuses.includes(status)) {
+    throw new Error("حالة الطلب المطلوبة غير معروفة.");
+  }
+
   const client = requireSupabase();
   const databaseId = request.databaseId || request.id;
   const { data, error } = await client
