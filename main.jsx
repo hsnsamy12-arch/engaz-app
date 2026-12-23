@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
-import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
+import { getCurrentUserProfile, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
 import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
@@ -1464,6 +1464,7 @@ textarea {
                 {authMode==="signup"&&<input value={authPhone} onChange={e=>setAuthPhone(e.target.value)} placeholder="رقم الهاتف (اختياري)" inputMode="tel" />}
                 <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ المعالجة…":authMode==="signup"?"إنشاء الحساب":"تسجيل الدخول"}</button>
                 <button className="btn light" type="button" onClick={()=>setAuthMode(authMode==="signup"?"signin":"signup")}>{authMode==="signup"?"لدي حساب بالفعل":"إنشاء حساب جديد"}</button>
+                {authMode==="signin"&&<button className="btn light" type="button" disabled={authBusy} onClick={async()=>{if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد.");return;}setAuthBusy(true);try{await sendPasswordResetEmail({email:authEmail});showNotice("إذا كان البريد مسجلاً، فستصلك رسالة آمنة لاستعادة كلمة المرور. تحقق من صندوق الوارد والرسائل غير المرغوب فيها.");}catch(e){showNotice(e.message||"تعذر إرسال رسالة الاستعادة.");}finally{setAuthBusy(false);}}}>نسيت كلمة المرور؟</button>}
                 <small style={{gridColumn:"1/-1",opacity:.8}}>{isSupabaseConfigured?"اتصال الحسابات مهيأ. صلاحيات الإدارة تُقرأ من قاعدة البيانات ولا يمكن اختيارها يدوياً.":"واجهة المصادقة جاهزة؛ يلزم ضبط VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY لتفعيلها."}</small>
               </form>
             )}
