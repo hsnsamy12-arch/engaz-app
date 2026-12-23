@@ -330,7 +330,7 @@ function App() {
     }));
   }
 
-  function handleAttachmentChange(event) {
+  async function handleAttachmentChange(event) {
     const incoming = Array.from(event.target.files || []);
     event.target.value = "";
     if (!incoming.length) return;
@@ -344,6 +344,7 @@ function App() {
     };
     const maxSize = 10 * 1024 * 1024;
     const accepted = [];
+
     for (const file of incoming) {
       const extension = file.name.split(".").pop()?.toLowerCase() || "";
       if (!Object.prototype.hasOwnProperty.call(allowedMimeTypes, extension)) {
@@ -362,6 +363,24 @@ function App() {
         showNotice("امتداد الملف لا يتطابق مع نوعه المعلن. اختر الملف الصحيح بصيغة مدعومة.");
         continue;
       }
+
+      try {
+        const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+        const startsWith = (...signature) => signature.every((byte, index) => bytes[index] === byte);
+        const isPdf = extension === "pdf" && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2D;
+        const isJpeg = ["jpg", "jpeg"].includes(extension) && startsWith(0xFF, 0xD8, 0xFF);
+        const isPng = extension === "png" && startsWith(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+        const isWebp = extension === "webp" && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+        if (!(isPdf || isJpeg || isPng || isWebp)) {
+          showNotice("محتوى الملف لا يطابق صيغة JPG أو PNG أو WebP أو PDF المسموحة.");
+          continue;
+        }
+      } catch {
+        showNotice("تعذر قراءة بداية الملف للتحقق من صيغته.");
+        continue;
+      }
+
       accepted.push(file);
     }
 
