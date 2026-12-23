@@ -60,7 +60,15 @@ begin
       on public.service_request_attachments
       for select to authenticated
       using (
-        customer_id = auth.uid()
+        (
+          customer_id = auth.uid()
+          and exists (
+            select 1
+            from public.service_requests sr
+            where sr.id = service_request_attachments.request_id
+              and sr.customer_id = auth.uid()
+          )
+        )
         or public.current_user_role() in ('admin', 'deputy_admin')
         or (
           review_status = 'approved'
@@ -145,7 +153,15 @@ create policy request_attachments_storage_select_authorized
       from public.service_request_attachments a
       where a.storage_path = storage.objects.name
         and (
-          a.customer_id = auth.uid()
+          (
+            a.customer_id = auth.uid()
+            and exists (
+              select 1
+              from public.service_requests sr_owner
+              where sr_owner.id = a.request_id
+                and sr_owner.customer_id = auth.uid()
+            )
+          )
           or public.current_user_role() in ('admin', 'deputy_admin')
           or (
             a.review_status = 'approved'
