@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
-import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer, requestPasswordReset } from "./src/lib/auth";
+import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer, requestPasswordReset, updatePassword, submitProviderApplication, listProviderApplications, onAuthStateChange } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
 import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
@@ -156,6 +156,13 @@ function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [authProfile, setAuthProfile] = useState(null);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [providerBusinessName, setProviderBusinessName] = useState("");
+  const [providerDescription, setProviderDescription] = useState("");
+  const [providerApplication, setProviderApplication] = useState(null);
+  const [providerApplications, setProviderApplications] = useState([]);
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -214,10 +221,18 @@ function App() {
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
+    const unsubscribeAuth = onAuthStateChange(({ event, session }) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setAuthUser(session?.user || null);
+        setIsPasswordRecovery(true);
+        setNotice("تم التحقق من رابط الاستعادة. أدخل كلمة مرور جديدة لإكمال العملية.");
+      }
+    });
     getCurrentUserProfile().then(async (account) => {
       if (!active || !account) return;
       setAuthUser(account.user);
       setAuthProfile(account.profile);
+      setProviderApplication(account.providerProfile || null);
       try {
         const remoteRequests = await listMyServiceRequests();
         if (active && remoteRequests.length) {
@@ -234,14 +249,16 @@ function App() {
         setRole(USER_ROLES.ADMIN);
         setActiveTab("dashboard");
         try {
-          const [adminRequests, approvedProviders] = await Promise.all([
+          const [adminRequests, approvedProviders, pendingProviderApplications] = await Promise.all([
             listAdminServiceRequests(),
             listApprovedProviders(),
+            listProviderApplications(),
           ]);
           if (active) {
             setRequests(adminRequests);
             setRemoteProviders(approvedProviders);
             setProviders(approvedProviders.map((provider) => provider.business_name));
+            setProviderApplications(pendingProviderApplications);
           }
           try {
             const remoteCommissions = await listCommissionAgreements();
@@ -277,8 +294,58 @@ function App() {
     }).catch(() => {
       // A missing profile must not grant access to privileged screens.
     });
-    return () => { active = false; };
+    return () => { active = false; unsubscribeAuth(); };
   }, []);
+
+  async function handlePasswordRecovery(event) {
+    event.preventDefault();
+    if (newPassword.length < 8) {
+      showNotice("يجب ألا تقل كلمة المرور الجديدة عن 8 أحرف.");
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      showNotice("كلمتا المرور غير متطابقتين.");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      await updatePassword(newPassword);
+      setIsPasswordRecovery(false);
+      setNewPassword("");
+      setConfirmNewPassword("");
+      setAuthPassword("");
+      showNotice("تم تحديث كلمة المرور بنجاح. يمكنك استخدام كلمة المرور الجديدة في تسجيل الدخول.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث كلمة المرور. أعد فتح رابط الاستعادة من البريد.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleProviderApplication(event) {
+    event.preventDefault();
+    if (!authUser) {
+      showNotice("سجّل الدخول أولاً لتقديم طلب الانضمام.");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      const application = await submitProviderApplication({
+        businessName: providerBusinessName,
+        description: providerDescription,
+      });
+      setProviderApplication(application);
+      setProviderBusinessName("");
+      setProviderDescription("");
+      showNotice(application.approval_status === "approved"
+        ? "حساب مقدم الخدمة معتمد بالفعل."
+        : "تم استلام طلب الانضمام. سيظل الحساب دون صلاحيات مقدم الخدمة حتى اعتماد الإدارة.");
+    } catch (error) {
+      showNotice(error.message || "تعذر إرسال طلب الانضمام.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
 
   function showNotice(message) {
     setNotice(message);
@@ -1447,16 +1514,42 @@ textarea {
           </div>
 
           <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
+            {isPasswordRecovery && (
+              <form onSubmit={handlePasswordRecovery} style={{display:"grid",gap:10,marginBottom:14}}>
+                <strong>تعيين كلمة مرور جديدة</strong>
+                <input required type="password" minLength={8} autoComplete="new-password" value={newPassword} onChange={(e)=>setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" />
+                <input required type="password" minLength={8} autoComplete="new-password" value={confirmNewPassword} onChange={(e)=>setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" />
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ الحفظ…":"حفظ كلمة المرور الجديدة"}</button>
+              </form>
+            )}
             {authUser ? (
               <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
                 <div>
                   <strong>{authProfile?.full_name || authUser.email}</strong>
                   <div style={{fontSize:12,opacity:.8}}>حساب موثق · {authProfile?.role || "customer"}</div>
                 </div>
-                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
+                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setProviderApplication(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
               </div>
+              {role === USER_ROLES.CUSTOMER && (
+                <form onSubmit={handleProviderApplication} style={{display:"grid",gap:9,marginTop:16,paddingTop:14,borderTop:"1px solid rgba(244,220,161,.3)"}}>
+                  <strong>طلب الانضمام كمقدم خدمة</strong>
+                  {providerApplication ? (
+                    <div style={{fontSize:13,lineHeight:1.9}}>
+                      <div>الجهة: {providerApplication.business_name}</div>
+                      <div>حالة الطلب: {providerApplication.approval_status === "approved" ? "معتمد" : providerApplication.approval_status === "rejected" ? "مرفوض" : "قيد المراجعة"}</div>
+                      <small>لن تُفتح صلاحيات مقدم الخدمة قبل اعتماد الإدارة.</small>
+                    </div>
+                  ) : (
+                    <>
+                      <input required maxLength={120} value={providerBusinessName} onChange={(e)=>setProviderBusinessName(e.target.value)} placeholder="اسم النشاط أو مقدم الخدمة" />
+                      <textarea required maxLength={1000} value={providerDescription} onChange={(e)=>setProviderDescription(e.target.value)} placeholder="وصف مختصر للخدمات والخبرة" rows={3} />
+                      <button className="btn light" type="submit" disabled={authBusy || !isSupabaseConfigured}>{authBusy?"جارٍ إرسال الطلب…":"إرسال طلب الانضمام"}</button>
+                    </>
+                  )}
+                </form>
+              )}
             ) : (
-              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setProviderApplication(account.providerProfile||null);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders,pendingProviderApplications]=await Promise.all([listAdminServiceRequests(),listApprovedProviders(),listProviderApplications()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));setProviderApplications(pendingProviderApplications);}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
                 <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
                 {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
                 <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
@@ -2466,6 +2559,20 @@ textarea {
               <p className="muted">إضافة أسماء مقدمي الخدمات إلى قائمة الإحالات التجريبية.</p>
             </div>
 
+            {isSupabaseConfigured && (
+              <div className="panel">
+                <h3>طلبات الانضمام الواردة</h3>
+                <p className="muted">قائمة مراجعة للمدير ونائب المدير. أزرار الاعتماد والرفض ستُفعّل بعد اعتماد ترحيل صلاحيات المراجعة في Supabase.</p>
+                {!providerApplications.length && <div className="empty">لا توجد طلبات انضمام ظاهرة حالياً.</div>}
+                {providerApplications.map((application) => (
+                  <article className="record" key={application.id}>
+                    <h3>{application.business_name}</h3>
+                    <p>{application.description || "لا يوجد وصف."}</p>
+                    <p className="muted">الحالة: {application.approval_status === "pending" ? "قيد المراجعة" : application.approval_status}</p>
+                  </article>
+                ))}
+              </div>
+            )}
             <form className="panel" onSubmit={addProvider}>
               <div className="field">
                 <label htmlFor="newProvider">اسم مقدم الخدمة</label>
