@@ -521,12 +521,15 @@ function App() {
   async function setAttachmentReview(attachment, reviewStatus) {
     try {
       const updated = await reviewServiceRequestAttachment(attachment.id, reviewStatus);
-      setAttachmentsByRequest((current) => ({
-        ...current,
-        [requests.find((request) => request.databaseId === updated.request_id)?.id]: (
-          current[requests.find((request) => request.databaseId === updated.request_id)?.id] || []
-        ).map((item) => item.id === updated.id ? { ...item, ...updated } : item),
-      }));
+      const parentRequest = requests.find((request) => request.databaseId === updated.request_id);
+      if (parentRequest) {
+        setAttachmentsByRequest((current) => ({
+          ...current,
+          [parentRequest.id]: (current[parentRequest.id] || []).map((item) =>
+            item.id === updated.id ? { ...item, ...updated } : item
+          ),
+        }));
+      }
       showNotice(reviewStatus === "approved" ? "تم اعتماد المرفق." : "تم رفض المرفق.");
     } catch (error) {
       showNotice(error.message || "تعذرت مراجعة المرفق.");
