@@ -77,6 +77,22 @@ export async function signInWithEmail({ email, password }) {
   return data;
 }
 
+/**
+ * Send a password-recovery email. Supabase redirects to the configured
+ * project Site URL after the user follows the secure recovery link.
+ */
+export async function sendPasswordResetEmail({ email }) {
+  const client = requireSupabase();
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+
+  if (!normalizedEmail) {
+    throw new Error("أدخل البريد الإلكتروني أولاً.");
+  }
+
+  const { error } = await client.auth.resetPasswordForEmail(normalizedEmail);
+  if (error) throw error;
+}
+
 export async function signOut() {
   const client = requireSupabase();
   const { error } = await client.auth.signOut();
