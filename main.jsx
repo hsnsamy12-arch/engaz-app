@@ -335,17 +335,31 @@ function App() {
     event.target.value = "";
     if (!incoming.length) return;
 
-    const allowedExtensions = ["jpg", "jpeg", "png", "webp", "pdf"];
+    const allowedMimeTypes = {
+      jpg: ["image/jpeg"],
+      jpeg: ["image/jpeg"],
+      png: ["image/png"],
+      webp: ["image/webp"],
+      pdf: ["application/pdf"],
+    };
     const maxSize = 10 * 1024 * 1024;
     const accepted = [];
     for (const file of incoming) {
       const extension = file.name.split(".").pop()?.toLowerCase() || "";
-      if (!allowedExtensions.includes(extension)) {
+      if (!Object.prototype.hasOwnProperty.call(allowedMimeTypes, extension)) {
         showNotice("نوع الملف غير مدعوم. المسموح: JPG وPNG وWebP وPDF فقط.");
+        continue;
+      }
+      if (file.size <= 0) {
+        showNotice("الملف فارغ ولا يمكن إضافته.");
         continue;
       }
       if (file.size > maxSize) {
         showNotice("حجم الملف يتجاوز الحد المسموح (10 ميغابايت).");
+        continue;
+      }
+      if (file.type && !allowedMimeTypes[extension].includes(file.type.toLowerCase())) {
+        showNotice("امتداد الملف لا يتطابق مع نوعه المعلن. اختر الملف الصحيح بصيغة مدعومة.");
         continue;
       }
       accepted.push(file);
