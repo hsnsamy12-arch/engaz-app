@@ -62,18 +62,43 @@ for select
 to anon, authenticated
 using (approval_status = 'approved');
 
--- Only a real profile with admin role may approve/reject provider profiles.
-grant update (approval_status) on public.provider_profiles to authenticated;
-drop policy if exists provider_profiles_admin_review on public.provider_profiles;
-create policy provider_profiles_admin_review
-on public.provider_profiles
-for update
-to authenticated
-using ((select public.current_user_role()) in ('admin', 'deputy_admin'))
-with check (
-  (select public.current_user_role()) in ('admin', 'deputy_admin')
-  and approval_status in ('pending', 'approved', 'rejected')
-);
+-- Approval is performed only through a SECURITY DEFINER RPC. Do not grant
+-- direct approval_status updates to authenticated users: the existing owner
+-- update policy must never let an applicant approve their own record.
+revoke update (approval_status) on public.provider_profiles from authenticated;
+
+create or replace function public.engaz_review_provider_application(
+  p_provider_id uuid,
+  p_decision text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if auth.uid() is null
+     or (select public.current_user_role()) not in ('admin', 'deputy_admin') then
+    raise exception 'Not authorized';
+  end if;
+
+  if p_decision not in ('approved', 'rejected') then
+    raise exception 'Invalid decision';
+  end if;
+
+  update public.provider_profiles
+     set approval_status = p_decision
+   where id = p_provider_id
+     and approval_status = 'pending';
+
+  if not found then
+    raise exception 'Application not found or already reviewed';
+  end if;
+end;
+$;
+
+revoke all on function public.engaz_review_provider_application(uuid, text) from public, anon;
+grant execute on function public.engaz_review_provider_application(uuid, text) to authenticated;
 
 -- 3) Extend the existing requests table with fields used by the ENGAZ form.
 alter table public.service_requests
