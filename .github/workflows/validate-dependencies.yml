@@ -1,13 +1,22 @@
 name: Validate Engaz dependencies
 
 on:
+  pull_request:
+    branches:
+      - main
   push:
     branches:
+      - main
       - docs/current-implementation-status
       - feat/supabase-foundation
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: validate-dependencies-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   validate:
@@ -15,9 +24,6 @@ jobs:
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
-        with:
-          ref: ${{ github.ref_name }}
-          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
@@ -25,31 +31,8 @@ jobs:
           node-version: 22
           cache: npm
 
-      - name: Regenerate complete lockfile
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund
-
-      - name: Verify clean dependency installation
+      - name: Verify lockfile and install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
 
       - name: Build web application
         run: npm run build
-
-      - name: Commit refreshed lockfile safely
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add package-lock.json
-          if ! git diff --cached --quiet; then
-            git commit -m "build: regenerate complete npm lockfile"
-            git fetch origin "${GITHUB_REF_NAME}"
-            git rebase "origin/${GITHUB_REF_NAME}"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
-
-      - name: Upload generated lockfile
-        uses: actions/upload-artifact@v4
-        with:
-          name: engaz-generated-package-lock
-          path: package-lock.json
-          if-no-files-found: error
-          retention-days: 7
