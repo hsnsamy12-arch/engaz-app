@@ -6,8 +6,10 @@ applied to the live Supabase project.
 ## Environment
 
 1. Copy `.env.example` to `.env.local`.
-2. Set the project URL and the publishable/anon key from Supabase Project Settings.
-3. Never put a `service_role` key or database password in a browser app or GitHub.
+2. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from Supabase Project Settings.
+3. Put them in the local `.env.local` file or the hosting provider's build environment.
+4. Never put a `service_role` key or database password in a browser app or GitHub.
+5. `.env.local` is excluded by `.gitignore`; only `.env.example` is tracked.
 
 ## Schema assumptions
 
@@ -27,8 +29,11 @@ policies to remain in place. Review the actual live schema and policies before a
 
 ## Not yet connected
 
-The current React screens still use localStorage. This migration alone does not make
-the UI synchronize with Supabase. The next implementation step is to add the Supabase
-JavaScript SDK with a matching lockfile, implement Auth/session handling, then replace
-local-only provider/request operations with authenticated database calls and tests.
-Preserve the existing localStorage keys during any migration.
+The provider registration screen now uses Supabase Auth REST endpoints and inserts into
+`provider_profiles`; the public service directory reads only from
+`engaz_approved_providers`. No Supabase SDK dependency is required for this REST client.
+Customer requests, commissions, payments, and the administrative review screen remain
+local-only and are not yet synchronized. The app must be built with the two Vite
+environment variables below. Provider approval is restricted to the
+`engaz_review_provider_application` RPC and must be connected to a protected admin UI
+before production use. Preserve the existing localStorage keys during future migration.
