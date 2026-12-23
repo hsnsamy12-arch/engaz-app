@@ -10,6 +10,7 @@ const USER_ROLES = {
   CUSTOMER: "customer",
   PROVIDER: "provider",
   ADMIN: "admin",
+  DEPUTY_ADMIN: "deputy_admin",
 };
 
 // مفاتيح التخزين الأصلية - لا تغيّرها
@@ -126,16 +127,18 @@ function App() {
   const [role, setRole] = useState(USER_ROLES.CUSTOMER);
   const [activeTab, setActiveTab] = useState("home");
 
+  // In authenticated mode, never hydrate another account's legacy device data.
+  // The legacy keys remain untouched for a deliberate later migration.
   const [requests, setRequests] = useState(() =>
-    readStorage(STORAGE_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(STORAGE_KEY, [])
   );
 
   const [commissions, setCommissions] = useState(() =>
-    readStorage(COMMISSION_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(COMMISSION_KEY, [])
   );
 
   const [providers, setProviders] = useState(() =>
-    readStorage(PROVIDERS_KEY, [
+    isSupabaseConfigured ? [] : readStorage(PROVIDERS_KEY, [
       "محمد ود الفحل",
       "شركة الشرق الأوسط للتأمين",
     ])
@@ -163,6 +166,9 @@ function App() {
   const [paymentEvidence, setPaymentEvidence] = useState("");
 
   useEffect(() => {
+    // Authenticated records belong to the signed-in account on the server.
+    // Do not overwrite or merge the legacy shared device keys in this mode.
+    if (isSupabaseConfigured) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
@@ -189,6 +195,8 @@ function App() {
       (item) => (item.phone || "").replace(/\s+/g, "") === phone
     );
   }, [requests, trackingPhone]);
+
+  const isAdminRole = role === USER_ROLES.ADMIN || role === USER_ROLES.DEPUTY_ADMIN;
 
   const providerRequests = useMemo(() => {
     if (role === USER_ROLES.PROVIDER && isSupabaseConfigured) {
@@ -220,18 +228,13 @@ function App() {
       setAuthProfile(account.profile);
       try {
         const remoteRequests = await listMyServiceRequests();
-        if (active && remoteRequests.length) {
-          setRequests((current) => {
-            const localOnly = current.filter((item) => !remoteRequests.some((remote) => remote.id === item.id));
-            return [...remoteRequests, ...localOnly];
-          });
-        }
+        if (active) setRequests(remoteRequests);
       } catch {
         if (active) setNotice("تعذر تحميل طلبات الحساب من الخادم حالياً.");
       }
       const accountRole = account.profile.role;
       if (accountRole === "admin" || accountRole === "deputy_admin") {
-        setRole(USER_ROLES.ADMIN);
+        setRole(accountRole === "admin" ? USER_ROLES.ADMIN : USER_ROLES.DEPUTY_ADMIN);
         setActiveTab("dashboard");
         try {
           const [adminRequests, approvedProviders] = await Promise.all([
@@ -246,10 +249,7 @@ function App() {
           try {
             const remoteCommissions = await listCommissionAgreements();
             if (active) {
-              setCommissions((current) => {
-                const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
-                return [...remoteCommissions, ...localOnly];
-              });
+              setCommissions(remoteCommissions);
             }
           } catch {
             if (active) setNotice("تم تحميل الطلبات، لكن سجل العمولات يحتاج إلى تطبيق ترحيل قاعدة البيانات.");
@@ -786,7 +786,7 @@ function App() {
   ];
 
   const navItems =
-    role === USER_ROLES.ADMIN
+    isAdminRole
       ? adminNav
       : role === USER_ROLES.PROVIDER
         ? providerNav
@@ -1431,14 +1431,14 @@ textarea {
 
           <div className="hero">
             <h2>
-              {role === USER_ROLES.ADMIN
+              {isAdminRole
                 ? "إدارة منصة إنجاز"
                 : role === USER_ROLES.PROVIDER
                   ? "بوابة مقدم الخدمة"
                   : <>خدماتك الرقمية، <span className="gold">في مكان واحد</span></>}
             </h2>
             <p>
-              {role === USER_ROLES.ADMIN
+              {isAdminRole
                 ? "إدارة الطلبات ومقدمي الخدمات والعمولات والتحصيل."
                 : role === USER_ROLES.PROVIDER
                   ? "تابع الإحالات المسندة إليك وحدّث حالة تنفيذ الخدمات."
@@ -1451,12 +1451,12 @@ textarea {
               <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
                 <div>
                   <strong>{authProfile?.full_name || authUser.email}</strong>
-                  <div style={{fontSize:12,opacity:.8}}>حساب موثق · {authProfile?.role || "customer"}</div>
+                  <div style={{fontSize:12,opacity:.8}}>حساب موثق · {(authProfile?.role === "deputy_admin" ? "نائب المدير" : authProfile?.role === "admin" ? "المدير" : authProfile?.role || "customer")}</div>
                 </div>
-                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
+                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");setRequests([]);setCommissions([]);setRemoteProviders([]);setProviders([]);setSelectedProvider("");setTrackingPhone("");showNotice("تم تسجيل الخروج ومسح بيانات الحساب من الشاشة.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
               </div>
             ) : (
-              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:account.profile.role==="admin"?USER_ROLES.ADMIN:account.profile.role==="deputy_admin"?USER_ROLES.DEPUTY_ADMIN:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(remoteRequests);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(remoteRequests);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(accountRole==="admin"?USER_ROLES.ADMIN:USER_ROLES.DEPUTY_ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
                 <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
                 {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
                 <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
@@ -1852,7 +1852,7 @@ textarea {
           </>
         )}
 
-        {role === USER_ROLES.ADMIN && activeTab === "dashboard" && (
+        {isAdminRole && activeTab === "dashboard" && (
           <>
             <div className="section-head">
               <h2>لوحة المدير</h2>
@@ -1900,7 +1900,7 @@ textarea {
           </>
         )}
 
-        {role === USER_ROLES.ADMIN && activeTab === "manage" && (
+        {isAdminRole && activeTab === "manage" && (
           <>
             <div className="section-head">
               <h2>إدارة الطلبات والإحالات</h2>
@@ -2127,7 +2127,7 @@ textarea {
           </>
         )}
 
-        {role === USER_ROLES.ADMIN && activeTab === "finance" && (
+        {isAdminRole && activeTab === "finance" && (
           <>
             <div className="section-head">
               <h2>العمولات والتحصيل</h2>
@@ -2458,7 +2458,7 @@ textarea {
           </>
         )}
 
-        {role === USER_ROLES.ADMIN && activeTab === "providers" && (
+        {isAdminRole && activeTab === "providers" && (
           <>
             <div className="section-head">
               <h2>مقدمو الخدمات</h2>
