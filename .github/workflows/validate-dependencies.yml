@@ -9,6 +9,7 @@ on:
       - main
       - docs/current-implementation-status
       - feat/supabase-foundation
+      - fix/account-isolation-and-permissions
   workflow_dispatch:
 
 permissions:
