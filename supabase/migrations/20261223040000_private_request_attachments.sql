@@ -97,22 +97,24 @@ begin
       );
   end if;
 
-  if not exists (
-    select 1 from pg_policies
-    where schemaname = 'public' and tablename = 'service_request_attachments'
-      and policyname = 'request_attachments_review_admin'
-  ) then
-    create policy request_attachments_review_admin
-      on public.service_request_attachments
-      for update to authenticated
-      using (public.current_user_role() in ('admin', 'deputy_admin'))
-      with check (
-        public.current_user_role() in ('admin', 'deputy_admin')
-        and reviewed_by = auth.uid()
-        and reviewed_at is not null
-        and review_status in ('approved', 'rejected')
-      );
-  end if;
+  -- Recreate this policy so rerunning the migration also applies the
+  -- pending-only review restriction (reviewed records cannot be changed again).
+  drop policy if exists request_attachments_review_admin
+    on public.service_request_attachments;
+
+  create policy request_attachments_review_admin
+    on public.service_request_attachments
+    for update to authenticated
+    using (
+      public.current_user_role() in ('admin', 'deputy_admin')
+      and review_status = 'pending'
+    )
+    with check (
+      public.current_user_role() in ('admin', 'deputy_admin')
+      and reviewed_by = auth.uid()
+      and reviewed_at is not null
+      and review_status in ('approved', 'rejected')
+    );
 end
 $$;
 
