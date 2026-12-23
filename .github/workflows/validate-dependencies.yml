@@ -35,7 +35,7 @@ jobs:
           cache: npm
 
       - name: Apply compatible dependency security updates
-        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
+        run: npm audit fix --ignore-scripts --no-fund
 
       - name: Verify lockfile and install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
