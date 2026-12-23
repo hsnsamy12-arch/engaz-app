@@ -40,9 +40,20 @@ alter table public.provider_profiles
 
 -- Applicants can edit only their own business details while pending.
 -- Existing ownership and approval_status checks remain in force.
-grant select, insert on public.provider_profiles to authenticated;
+revoke select on public.provider_profiles from anon, authenticated;
+grant select (id, business_name, description, service_title, location, public_phone, approval_status)
+  on public.provider_profiles to anon, authenticated;
+grant insert on public.provider_profiles to authenticated;
 grant update (business_name, description, service_title, location, public_phone)
   on public.provider_profiles to authenticated;
+
+create or replace view public.engaz_approved_providers
+with (security_invoker = true)
+as
+select id, business_name, description, service_title, location, public_phone
+from public.provider_profiles
+where approval_status = 'approved';
+grant select on public.engaz_approved_providers to anon, authenticated;
 
 drop policy if exists provider_profiles_read_approved_directory on public.provider_profiles;
 create policy provider_profiles_read_approved_directory
