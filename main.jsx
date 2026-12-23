@@ -1,6 +1,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isSupabaseConfigured } from "./src/lib/supabase";
+import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
+import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
+import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -138,11 +142,20 @@ function App() {
   );
 
   const [selectedProvider, setSelectedProvider] = useState("");
+  const [remoteProviders, setRemoteProviders] = useState([]);
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [authMode, setAuthMode] = useState("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [authProfile, setAuthProfile] = useState(null);
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -178,12 +191,13 @@ function App() {
   }, [requests, trackingPhone]);
 
   const providerRequests = useMemo(() => {
+    if (role === USER_ROLES.PROVIDER && isSupabaseConfigured) {
+      // The provider request list is already scoped by provider_id and RLS.
+      return requests.filter((item) => Boolean(item.databaseId));
+    }
     if (!selectedProvider) return [];
-
-    return requests.filter(
-      (item) => item.providerName === selectedProvider
-    );
-  }, [requests, selectedProvider]);
+    return requests.filter((item) => item.providerName === selectedProvider);
+  }, [requests, selectedProvider, role]);
 
   const totalDue = commissions.reduce(
     (sum, item) => sum + Number(item.amount || 0),
@@ -197,6 +211,75 @@ function App() {
 
   const totalRemaining = totalDue - totalCollected;
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    getCurrentUserProfile().then(async (account) => {
+      if (!active || !account) return;
+      setAuthUser(account.user);
+      setAuthProfile(account.profile);
+      try {
+        const remoteRequests = await listMyServiceRequests();
+        if (active && remoteRequests.length) {
+          setRequests((current) => {
+            const localOnly = current.filter((item) => !remoteRequests.some((remote) => remote.id === item.id));
+            return [...remoteRequests, ...localOnly];
+          });
+        }
+      } catch {
+        if (active) setNotice("تعذر تحميل طلبات الحساب من الخادم حالياً.");
+      }
+      const accountRole = account.profile.role;
+      if (accountRole === "admin" || accountRole === "deputy_admin") {
+        setRole(USER_ROLES.ADMIN);
+        setActiveTab("dashboard");
+        try {
+          const [adminRequests, approvedProviders] = await Promise.all([
+            listAdminServiceRequests(),
+            listApprovedProviders(),
+          ]);
+          if (active) {
+            setRequests(adminRequests);
+            setRemoteProviders(approvedProviders);
+            setProviders(approvedProviders.map((provider) => provider.business_name));
+          }
+          try {
+            const remoteCommissions = await listCommissionAgreements();
+            if (active) {
+              setCommissions((current) => {
+                const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
+                return [...remoteCommissions, ...localOnly];
+              });
+            }
+          } catch {
+            if (active) setNotice("تم تحميل الطلبات، لكن سجل العمولات يحتاج إلى تطبيق ترحيل قاعدة البيانات.");
+          }
+        } catch {
+          if (active) setNotice("تعذر تحميل الطلبات أو مقدمي الخدمة من قاعدة البيانات.");
+        }
+      } else if (accountRole === "provider" && account.providerProfile?.approval_status === "approved") {
+        setRole(USER_ROLES.PROVIDER);
+        setActiveTab("provider");
+        setSelectedProvider(account.providerProfile.business_name || "");
+        try {
+          const assignedRequests = await listAssignedProviderRequests();
+          if (active) {
+            setRequests(assignedRequests);
+          }
+        } catch {
+          if (active) setNotice("تعذر تحميل الإحالات المسندة إلى حساب مقدم الخدمة.");
+        }
+      } else if (accountRole === "provider") {
+        setRole(USER_ROLES.CUSTOMER);
+        setActiveTab("home");
+        setNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد. ستظهر بوابة مقدم الخدمة بعد اعتماد الحساب.");
+      }
+    }).catch(() => {
+      // A missing profile must not grant access to privileged screens.
+    });
+    return () => { active = false; };
+  }, []);
+
   function showNotice(message) {
     setNotice(message);
 
@@ -205,26 +288,21 @@ function App() {
     }
   }
 
-  function switchRole(nextRole) {
-    setRole(nextRole);
-    setNotice("");
-    setSearch("");
-
-    if (nextRole === USER_ROLES.CUSTOMER) setActiveTab("home");
-    if (nextRole === USER_ROLES.ADMIN) setActiveTab("dashboard");
-    if (nextRole === USER_ROLES.PROVIDER) setActiveTab("provider");
-  }
-
   function updateForm(event) {
     const { name, value } = event.target;
     setForm((current) => ({ ...current, [name]: value }));
   }
 
-  function submitRequest(event) {
+  async function submitRequest(event) {
     event.preventDefault();
 
     if (!form.name.trim() || !form.phone.trim() || !form.details.trim()) {
       showNotice("يرجى إدخال الاسم ورقم الهاتف وتفاصيل الطلب.");
+      return;
+    }
+
+    if (isSupabaseConfigured && !authUser) {
+      showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
       return;
     }
 
@@ -236,12 +314,20 @@ function App() {
       providerName: "",
     };
 
-    setRequests((current) => [request, ...current]);
-    setForm(initialForm);
-    setTrackingPhone(request.phone);
-    setActiveTab("requests");
-
-    showNotice(`تم حفظ طلبك. رقم الطلب: ${request.id}`);
+    try {
+      const savedRequest = isSupabaseConfigured
+        ? await createServiceRequest(request)
+        : request;
+      setRequests((current) => [savedRequest, ...current]);
+      setForm(initialForm);
+      setTrackingPhone(savedRequest.phone);
+      setActiveTab("requests");
+      showNotice(isSupabaseConfigured
+        ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
+        : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+    } catch (error) {
+      showNotice(error.message || "تعذر حفظ الطلب في قاعدة البيانات.");
+    }
   }
 
   function updateRequest(requestId, changes) {
@@ -253,6 +339,10 @@ function App() {
   }
 
   function saveCommission(request) {
+    if (isSupabaseConfigured) {
+      showNotice("عند تفعيل Supabase، أنشئ اتفاق العمولة من صفحة العمولات والتحصيل حتى يُحفظ في سجل الخادم.");
+      return;
+    }
     const previous = commissions.find(
       (item) => item.requestId === request.id
     );
@@ -392,7 +482,7 @@ function App() {
     );
   }
 
-  function createFinanceAgreement(event) {
+  async function createFinanceAgreement(event) {
     event.preventDefault();
 
     const request = requests.find(
@@ -447,9 +537,26 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let remoteAgreement = null;
+    if (isSupabaseConfigured) {
+      try {
+        remoteAgreement = await createCommissionAgreement(request, {
+          providerName: agreementForm.providerName,
+          type,
+          serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
+          rate: type === "نسبة مئوية" ? rate : 0,
+          amount,
+        });
+      } catch (error) {
+        showNotice(error.message || "تعذر حفظ اتفاق العمولة على الخادم.");
+        return;
+      }
+    }
 
     const record = {
       requestId: request.id,
+      databaseRequestId: request.databaseId || null,
+      agreementId: remoteAgreement?.id || null,
       providerName: agreementForm.providerName,
       type,
       serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
@@ -482,10 +589,12 @@ function App() {
     );
 
     setAgreementForm(initialAgreement);
-    showNotice("تم إنشاء اتفاق العمولة وربطه بالطلب.");
+    showNotice(isSupabaseConfigured
+      ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
+      : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
   }
 
-  function registerFinancePayment(event) {
+  async function registerFinancePayment(event) {
     event.preventDefault();
 
     const record = commissions.find(
@@ -519,14 +628,18 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let payment;
+    if (isSupabaseConfigured) {
+      try {
+        payment = await addCommissionPayment(record, amount, evidence);
+      } catch (error) {
+        showNotice(error.message || "تعذر تسجيل الدفعة على الخادم.");
+        return;
+      }
+    } else {
+      payment = { id: `PAY-${Date.now()}`, amount, evidence, date: now };
+    }
     const newCollected = oldCollected + amount;
-
-    const payment = {
-      id: `PAY-${Date.now()}`,
-      amount,
-      evidence,
-      date: now,
-    };
 
     setCommissions((current) =>
       current.map((item) =>
@@ -557,7 +670,9 @@ function App() {
 
     setPaymentAmount("");
     setPaymentEvidence("");
-    showNotice(`تم تسجيل دفعة بقيمة ${money(amount)}.`);
+    showNotice(isSupabaseConfigured
+      ? `تم تسجيل دفعة بقيمة ${money(amount)} على قاعدة البيانات.`
+      : `تم تسجيل دفعة بقيمة ${money(amount)} محلياً على هذا الجهاز فقط.`);
   }
 
   function addProvider(event) {
@@ -580,11 +695,62 @@ function App() {
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
-  function updateProviderStatus(request, status) {
+  async function updateAdminRequestStatus(request, status) {
+    if (!isSupabaseConfigured) {
+      updateRequest(request.id, { status });
+      showNotice("تم تحديث الحالة محلياً على هذا الجهاز فقط.");
+      return;
+    }
+
+    try {
+      const savedRequest = await updateRemoteAdminRequestStatus(request, status);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم تحديث حالة الطلب على قاعدة البيانات.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث حالة الطلب على الخادم.");
+    }
+  }
+
+  async function assignRequestToProvider(request, provider) {
+    if (!provider) return;
+
+    try {
+      const savedRequest = await assignRemoteRequestToProvider(request, provider);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم إسناد الطلب إلى مقدم الخدمة المعتمد على قاعدة البيانات.");
+    } catch (error) {
+      showNotice(error.message || "تعذر إسناد الطلب. تحقق من صلاحيات الإدارة والترحيل.");
+    }
+  }
+
+  async function updateProviderStatus(request, status) {
     if (!["قيد التنفيذ", "مكتمل"].includes(status)) return;
 
-    updateRequest(request.id, { status });
-    showNotice("تم تحديث حالة الإحالة.");
+    if (!isSupabaseConfigured) {
+      updateRequest(request.id, { status });
+      showNotice("تم تحديث الحالة محلياً على هذا الجهاز فقط.");
+      return;
+    }
+
+    try {
+      const savedRequest = await updateAssignedRequestStatus(request, status);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم تحديث حالة الإحالة على قاعدة البيانات بنجاح.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث حالة الإحالة على الخادم.");
+    }
   }
 
   function openWhatsApp(
@@ -1280,26 +1446,28 @@ textarea {
             </p>
           </div>
 
-          <div className="rolebox">
-            <button
-              className={role === USER_ROLES.CUSTOMER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.CUSTOMER)}
-            >
-              واجهة العميل
-            </button>
-            <button
-              className={role === USER_ROLES.PROVIDER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.PROVIDER)}
-            >
-              مقدم الخدمة
-            </button>
-            <button
-              className={role === USER_ROLES.ADMIN ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.ADMIN)}
-            >
-              دخول الإدارة
-            </button>
-          </div>
+          <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
+            {authUser ? (
+              <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+                <div>
+                  <strong>{authProfile?.full_name || authUser.email}</strong>
+                  <div style={{fontSize:12,opacity:.8}}>حساب موثق · {authProfile?.role || "customer"}</div>
+                </div>
+                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
+              </div>
+            ) : (
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+                <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
+                {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
+                <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
+                <input required type="password" minLength={8} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="كلمة المرور (8 أحرف على الأقل)" autoComplete={authMode==="signup"?"new-password":"current-password"} />
+                {authMode==="signup"&&<input value={authPhone} onChange={e=>setAuthPhone(e.target.value)} placeholder="رقم الهاتف (اختياري)" inputMode="tel" />}
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ المعالجة…":authMode==="signup"?"إنشاء الحساب":"تسجيل الدخول"}</button>
+                <button className="btn light" type="button" onClick={()=>setAuthMode(authMode==="signup"?"signin":"signup")}>{authMode==="signup"?"لدي حساب بالفعل":"إنشاء حساب جديد"}</button>
+                <small style={{gridColumn:"1/-1",opacity:.8}}>{isSupabaseConfigured?"اتصال الحسابات مهيأ. صلاحيات الإدارة تُقرأ من قاعدة البيانات ولا يمكن اختيارها يدوياً.":"واجهة المصادقة جاهزة؛ يلزم ضبط VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY لتفعيلها."}</small>
+              </form>
+            )}
+          </section>
 
           <nav className="nav" aria-label="القائمة الرئيسية">
             {navItems.map(([key, label]) => (
@@ -1598,7 +1766,7 @@ textarea {
 
               <div className="actions">
                 <button className="btn goldbtn" type="submit">حفظ وإرسال الطلب</button>
-                <span className="muted">يُحفظ الطلب محلياً على هذا الجهاز في هذه النسخة التجريبية.</span>
+                <span className="muted">{isSupabaseConfigured ? "سيُحفظ الطلب في حسابك بعد تسجيل الدخول." : "يُحفظ الطلب محلياً على هذا الجهاز في النسخة التجريبية."}</span>
               </div>
             </form>
           </>
@@ -1609,7 +1777,7 @@ textarea {
             <div className="section-head">
               <h2>طلباتي</h2>
               <p className="muted">
-                أدخل رقم الهاتف الذي استخدمته عند تقديم الطلب لعرض الطلبات المحفوظة على هذا الجهاز.
+                {isSupabaseConfigured ? "طلبات حسابك تُحمّل من الخادم؛ استخدم رقم الهاتف لتصفية القائمة." : "أدخل رقم الهاتف الذي استخدمته لعرض الطلبات المحفوظة على هذا الجهاز."}
               </p>
             </div>
 
@@ -1640,7 +1808,7 @@ textarea {
             {!trackingPhone.trim() && <div className="empty">أدخل رقم هاتفك لعرض طلباتك.</div>}
 
             <p className="muted">
-              تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه.
+              {isSupabaseConfigured ? "الطلبات المرتبطة بحسابك تُقرأ من قاعدة البيانات، وتظل بيانات الطلبات القديمة المحلية محفوظة على الجهاز." : "تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه."}
             </p>
           </>
         )}
@@ -1774,7 +1942,7 @@ textarea {
                       <select
                         value={r.status}
                         onChange={(e) =>
-                          updateRequest(r.id, { status: e.target.value })
+                          void updateAdminRequestStatus(r, e.target.value)
                         }
                       >
                         {REQUEST_STATUSES.map((status) => (
@@ -1786,16 +1954,25 @@ textarea {
                     <div className="field">
                       <label>مقدم الخدمة المسؤول</label>
                       <select
-                        value={r.providerName || previousCommission?.providerName || ""}
+                        value={isSupabaseConfigured ? (r.providerId || "") : (r.providerName || previousCommission?.providerName || "")}
                         disabled={agreementLocked || Boolean(previousCommission)}
-                        onChange={(e) =>
-                          updateRequest(r.id, { providerName: e.target.value })
-                        }
+                        onChange={(e) => {
+                          if (isSupabaseConfigured) {
+                            const provider = remoteProviders.find((item) => item.id === e.target.value);
+                            if (provider) void assignRequestToProvider(r, provider);
+                          } else {
+                            updateRequest(r.id, { providerName: e.target.value });
+                          }
+                        }}
                       >
                         <option value="">لم يتم التحديد</option>
-                        {providers.map((name) => (
-                          <option key={name}>{name}</option>
-                        ))}
+                        {isSupabaseConfigured
+                          ? remoteProviders.map((provider) => (
+                              <option key={provider.id} value={provider.id}>{provider.business_name}</option>
+                            ))
+                          : providers.map((name) => (
+                              <option key={name} value={name}>{name}</option>
+                            ))}
                       </select>
                     </div>
                   </div>
@@ -2332,18 +2509,10 @@ textarea {
             </div>
 
             <div className="panel">
-              <div className="field">
-                <label>اسم مقدم الخدمة</label>
-                <select
-                  value={selectedProvider}
-                  onChange={(e) => setSelectedProvider(e.target.value)}
-                >
-                  <option value="">اختر اسم مقدم الخدمة</option>
-                  {providers.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </div>
+              <strong>الحساب المعتمد</strong>
+              <p>{authProfile?.full_name || authUser?.email}</p>
+              <p className="muted">{selectedProvider}</p>
+              <small className="muted">تظهر هنا الإحالات المسندة إلى حساب مقدم الخدمة الحالي فقط.</small>
             </div>
 
             {selectedProvider && providerRequests.length === 0 && (
