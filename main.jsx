@@ -165,6 +165,7 @@ function App() {
   const [form, setForm] = useState(initialForm);
   const [selectedAttachments, setSelectedAttachments] = useState([]);
   const [attachmentsByRequest, setAttachmentsByRequest] = useState({});
+  const [pendingAttachmentRequest, setPendingAttachmentRequest] = useState(null);
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
@@ -441,6 +442,23 @@ function App() {
       return;
     }
 
+    if (pendingAttachmentRequest) {
+      if (!selectedAttachments.length) {
+        showNotice("أعد اختيار الملفات التي تعذر رفعها لإكمال طلبك المحفوظ.");
+        return;
+      }
+      try {
+        await uploadServiceRequestAttachments(pendingAttachmentRequest, selectedAttachments);
+        setSelectedAttachments([]);
+        setPendingAttachmentRequest(null);
+        setForm(initialForm);
+        showNotice(`اكتمل رفع المرفقات للطلب المحفوظ رقم ${pendingAttachmentRequest.id}. وهي الآن بانتظار مراجعة الإدارة.`);
+      } catch (attachmentError) {
+        showNotice(attachmentError.message || "تعذر إكمال رفع المرفقات. لم يتم إنشاء طلب جديد.");
+      }
+      return;
+    }
+
     if (selectedAttachments.length && !isSupabaseConfigured) {
       showNotice("رفع المرفقات يتطلب تفعيل اتصال Supabase أولاً. لم يتم رفع الملفات.");
       return;
@@ -495,7 +513,8 @@ function App() {
           setForm(initialForm);
           showNotice(`تم حفظ الطلب ورفع المرفقات بأمان إلى مساحة المراجعة. ستظل مخفية عن مقدم الخدمة حتى اعتمادها. رقم الطلب: ${savedRequest.id}`);
         } catch (attachmentError) {
-          showNotice(`تم حفظ الطلب رقم ${savedRequest.id}، لكن تعذر إكمال رفع المرفقات: ${attachmentError.message || "خطأ غير معروف"}. احتفظ بالملفات وأعد المحاولة بعد مراجعة حالة الطلب.`);
+          setPendingAttachmentRequest(savedRequest);
+          showNotice(`تم حفظ الطلب رقم ${savedRequest.id}، لكن تعذر إكمال رفع المرفقات: ${attachmentError.message || "خطأ غير معروف"}. اضغط «حفظ وإرسال الطلب» مرة أخرى لإعادة محاولة رفع الملفات دون إنشاء طلب مكرر.`);
           return;
         }
       } else {
