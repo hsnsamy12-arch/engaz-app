@@ -1,4 +1,3 @@
-
 name: Build Engaz Android APK
 
 on:
@@ -7,6 +6,8 @@ on:
     branches:
       - main
       - docs/current-implementation-status
+      - feat/supabase-foundation
+      - feat/email-auth-recovery
 
 permissions:
   contents: read
@@ -34,7 +35,21 @@ jobs:
         run: npm ci
 
       - name: Build web application
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
+
+      - name: Report backend build mode
+        env:
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          if [ -n "$VITE_SUPABASE_URL" ] && [ -n "$VITE_SUPABASE_ANON_KEY" ]; then
+            echo "Supabase public client configuration is present for this build."
+          else
+            echo "::warning::Supabase secrets are not configured. This APK will use local demo storage for features without a backend."
+          fi
 
       - name: Check Capacitor configuration
         run: |

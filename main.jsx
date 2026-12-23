@@ -1,6 +1,10 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isSupabaseConfigured } from "./src/lib/supabase";
+import { getCurrentUserProfile, onAuthStateChange, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer, updatePassword } from "./src/lib/auth";
+import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus, uploadServiceRequestAttachments, listServiceRequestAttachments, reviewServiceRequestAttachment, createServiceRequestAttachmentUrl } from "./src/lib/requests";
+import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -88,10 +92,29 @@ const learningCategories = [
   ["🧑‍🏫", "تبادل الخبرات", "مساحة مستقبلية للاستفادة من خبرات الآخرين."],
 ];
 
+const INSURANCE_COMPANIES = [
+  "شركة الشرق الأوسط للتأمين",
+  "شركة شيكان للتأمين",
+  "شركة التأمين السودانية",
+  "شركة النيلين للتأمين",
+  "شركة أفريكان للتأمين",
+  "شركة السلامة للتأمين المحدودة",
+];
+const BUS_COMPANIES = ["أرسنال", "وطنية", "حدباي"];
+// قائمة أولية وفق أحدث بيانات شهادات المشغلين المتاحة؛ لا تؤكد توفر رحلات.
+const AIRLINE_COMPANIES = [
+  "سودانير – الخطوط الجوية السودانية",
+  "بدر للطيران",
+  "تاركو للطيران",
+];
+const OTHER_ENTITY_OPTION = "__other__";
+
 const initialForm = {
   name: "",
   phone: "",
   service: services[0].title,
+  selectedEntity: "",
+  otherEntityName: "",
   details: "",
   location: "",
 };
@@ -123,26 +146,41 @@ function App() {
   const [activeTab, setActiveTab] = useState("home");
 
   const [requests, setRequests] = useState(() =>
-    readStorage(STORAGE_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(STORAGE_KEY, [])
   );
 
   const [commissions, setCommissions] = useState(() =>
-    readStorage(COMMISSION_KEY, [])
+    isSupabaseConfigured ? [] : readStorage(COMMISSION_KEY, [])
   );
 
   const [providers, setProviders] = useState(() =>
-    readStorage(PROVIDERS_KEY, [
+    isSupabaseConfigured ? [] : readStorage(PROVIDERS_KEY, [
       "محمد ود الفحل",
       "شركة الشرق الأوسط للتأمين",
     ])
   );
 
   const [selectedProvider, setSelectedProvider] = useState("");
+  const [remoteProviders, setRemoteProviders] = useState([]);
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
+  const [selectedAttachments, setSelectedAttachments] = useState([]);
+  const [attachmentsByRequest, setAttachmentsByRequest] = useState({});
+  const [pendingAttachmentRequest, setPendingAttachmentRequest] = useState(null);
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [authMode, setAuthMode] = useState("signin");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authFullName, setAuthFullName] = useState("");
+  const [authPhone, setAuthPhone] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [authProfile, setAuthProfile] = useState(null);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -150,6 +188,19 @@ function App() {
   const [paymentEvidence, setPaymentEvidence] = useState("");
 
   useEffect(() => {
+    return onAuthStateChange(({ event }) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+        setAuthPassword("");
+        setNotice("أدخل كلمة المرور الجديدة لإكمال استعادة حسابك.");
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    // Remote account data must never be written into shared legacy device keys.
+    // Keep all three keys intact for a later reviewed migration.
+    if (isSupabaseConfigured) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
@@ -158,6 +209,26 @@ function App() {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
   }, [requests, commissions, providers]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || role !== USER_ROLES.ADMIN || activeTab !== "manage") return undefined;
+    let active = true;
+    const loadAttachments = async () => {
+      try {
+        const entries = await Promise.all(
+          requests.filter((request) => request.databaseId).map(async (request) => [
+            request.id,
+            await listServiceRequestAttachments(request.databaseId),
+          ])
+        );
+        if (active) setAttachmentsByRequest(Object.fromEntries(entries));
+      } catch (error) {
+        if (active) showNotice(error.message || "تعذر تحميل مرفقات الطلبات.");
+      }
+    };
+    void loadAttachments();
+    return () => { active = false; };
+  }, [role, activeTab, requests]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -178,12 +249,13 @@ function App() {
   }, [requests, trackingPhone]);
 
   const providerRequests = useMemo(() => {
+    if (role === USER_ROLES.PROVIDER && isSupabaseConfigured) {
+      // The provider request list is already scoped by provider_id and RLS.
+      return requests.filter((item) => Boolean(item.databaseId));
+    }
     if (!selectedProvider) return [];
-
-    return requests.filter(
-      (item) => item.providerName === selectedProvider
-    );
-  }, [requests, selectedProvider]);
+    return requests.filter((item) => item.providerName === selectedProvider);
+  }, [requests, selectedProvider, role]);
 
   const totalDue = commissions.reduce(
     (sum, item) => sum + Number(item.amount || 0),
@@ -197,6 +269,75 @@ function App() {
 
   const totalRemaining = totalDue - totalCollected;
 
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    getCurrentUserProfile().then(async (account) => {
+      if (!active || !account) return;
+      setAuthUser(account.user);
+      setAuthProfile(account.profile);
+      try {
+        const remoteRequests = await listMyServiceRequests();
+        if (active && remoteRequests.length) {
+          setRequests((current) => {
+            const localOnly = current.filter((item) => !remoteRequests.some((remote) => remote.id === item.id));
+            return [...remoteRequests, ...localOnly];
+          });
+        }
+      } catch {
+        if (active) setNotice("تعذر تحميل طلبات الحساب من الخادم حالياً.");
+      }
+      const accountRole = account.profile.role;
+      if (accountRole === "admin" || accountRole === "deputy_admin") {
+        setRole(USER_ROLES.ADMIN);
+        setActiveTab("dashboard");
+        try {
+          const [adminRequests, approvedProviders] = await Promise.all([
+            listAdminServiceRequests(),
+            listApprovedProviders(),
+          ]);
+          if (active) {
+            setRequests(adminRequests);
+            setRemoteProviders(approvedProviders);
+            setProviders(approvedProviders.map((provider) => provider.business_name));
+          }
+          try {
+            const remoteCommissions = await listCommissionAgreements();
+            if (active) {
+              setCommissions((current) => {
+                const localOnly = current.filter((item) => !remoteCommissions.some((remote) => remote.requestId === item.requestId));
+                return [...remoteCommissions, ...localOnly];
+              });
+            }
+          } catch {
+            if (active) setNotice("تم تحميل الطلبات، لكن سجل العمولات يحتاج إلى تطبيق ترحيل قاعدة البيانات.");
+          }
+        } catch {
+          if (active) setNotice("تعذر تحميل الطلبات أو مقدمي الخدمة من قاعدة البيانات.");
+        }
+      } else if (accountRole === "provider" && account.providerProfile?.approval_status === "approved") {
+        setRole(USER_ROLES.PROVIDER);
+        setActiveTab("provider");
+        setSelectedProvider(account.providerProfile.business_name || "");
+        try {
+          const assignedRequests = await listAssignedProviderRequests();
+          if (active) {
+            setRequests(assignedRequests);
+          }
+        } catch {
+          if (active) setNotice("تعذر تحميل الإحالات المسندة إلى حساب مقدم الخدمة.");
+        }
+      } else if (accountRole === "provider") {
+        setRole(USER_ROLES.CUSTOMER);
+        setActiveTab("home");
+        setNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد. ستظهر بوابة مقدم الخدمة بعد اعتماد الحساب.");
+      }
+    }).catch(() => {
+      // A missing profile must not grant access to privileged screens.
+    });
+    return () => { active = false; };
+  }, []);
+
   function showNotice(message) {
     setNotice(message);
 
@@ -205,22 +346,94 @@ function App() {
     }
   }
 
-  function switchRole(nextRole) {
-    setRole(nextRole);
-    setNotice("");
-    setSearch("");
-
-    if (nextRole === USER_ROLES.CUSTOMER) setActiveTab("home");
-    if (nextRole === USER_ROLES.ADMIN) setActiveTab("dashboard");
-    if (nextRole === USER_ROLES.PROVIDER) setActiveTab("provider");
-  }
-
   function updateForm(event) {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+    setForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "service" ? { selectedEntity: "", otherEntityName: "" } : {}),
+      ...(name === "selectedEntity" && value !== OTHER_ENTITY_OPTION ? { otherEntityName: "" } : {}),
+    }));
   }
 
-  function submitRequest(event) {
+  async function handleAttachmentChange(event) {
+    const incoming = Array.from(event.target.files || []);
+    event.target.value = "";
+    if (!incoming.length) return;
+
+    const allowedMimeTypes = {
+      jpg: ["image/jpeg"],
+      jpeg: ["image/jpeg"],
+      png: ["image/png"],
+      webp: ["image/webp"],
+      pdf: ["application/pdf"],
+    };
+    const maxSize = 10 * 1024 * 1024;
+    const accepted = [];
+
+    for (const file of incoming) {
+      const extension = file.name.split(".").pop()?.toLowerCase() || "";
+      if (!Object.prototype.hasOwnProperty.call(allowedMimeTypes, extension)) {
+        showNotice("نوع الملف غير مدعوم. المسموح: JPG وPNG وWebP وPDF فقط.");
+        continue;
+      }
+      if (file.size <= 0) {
+        showNotice("الملف فارغ ولا يمكن إضافته.");
+        continue;
+      }
+      if (file.size > maxSize) {
+        showNotice("حجم الملف يتجاوز الحد المسموح (10 ميغابايت).");
+        continue;
+      }
+      if (file.type && !allowedMimeTypes[extension].includes(file.type.toLowerCase())) {
+        showNotice("امتداد الملف لا يتطابق مع نوعه المعلن. اختر الملف الصحيح بصيغة مدعومة.");
+        continue;
+      }
+
+      try {
+        const bytes = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+        const startsWith = (...signature) => signature.every((byte, index) => bytes[index] === byte);
+        const isPdf = extension === "pdf" && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46 && bytes[4] === 0x2D;
+        const isJpeg = ["jpg", "jpeg"].includes(extension) && startsWith(0xFF, 0xD8, 0xFF);
+        const isPng = extension === "png" && startsWith(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A);
+        const isWebp = extension === "webp" && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+
+        if (!(isPdf || isJpeg || isPng || isWebp)) {
+          showNotice("محتوى الملف لا يطابق صيغة JPG أو PNG أو WebP أو PDF المسموحة.");
+          continue;
+        }
+      } catch {
+        showNotice("تعذر قراءة بداية الملف للتحقق من صيغته.");
+        continue;
+      }
+
+      accepted.push(file);
+    }
+
+    setSelectedAttachments((current) => {
+      const combined = [...current, ...accepted];
+      const unique = combined.filter((file, index) =>
+        combined.findIndex((candidate) =>
+          candidate.name === file.name &&
+          candidate.size === file.size &&
+          candidate.lastModified === file.lastModified
+        ) === index
+      );
+      if (unique.length > 5) {
+        showNotice("الحد الأقصى خمسة ملفات لكل طلب.");
+        return unique.slice(0, 5);
+      }
+      return unique;
+    });
+  }
+
+  function removeAttachment(indexToRemove) {
+    setSelectedAttachments((current) =>
+      current.filter((_, index) => index !== indexToRemove)
+    );
+  }
+
+  async function submitRequest(event) {
     event.preventDefault();
 
     if (!form.name.trim() || !form.phone.trim() || !form.details.trim()) {
@@ -228,20 +441,122 @@ function App() {
       return;
     }
 
+    if (isSupabaseConfigured && !authUser) {
+      showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
+      return;
+    }
+
+    if (pendingAttachmentRequest) {
+      if (!selectedAttachments.length) {
+        showNotice("أعد اختيار الملفات التي تعذر رفعها لإكمال طلبك المحفوظ.");
+        return;
+      }
+      try {
+        await uploadServiceRequestAttachments(pendingAttachmentRequest, selectedAttachments);
+        setSelectedAttachments([]);
+        setPendingAttachmentRequest(null);
+        setForm(initialForm);
+        showNotice(`اكتمل رفع المرفقات للطلب المحفوظ رقم ${pendingAttachmentRequest.id}. وهي الآن بانتظار مراجعة الإدارة.`);
+      } catch (attachmentError) {
+        showNotice(attachmentError.message || "تعذر إكمال رفع المرفقات. لم يتم إنشاء طلب جديد.");
+      }
+      return;
+    }
+
+    if (selectedAttachments.length && !isSupabaseConfigured) {
+      showNotice("رفع المرفقات يتطلب تفعيل اتصال Supabase أولاً. لم يتم رفع الملفات.");
+      return;
+    }
+
+    const needsInsuranceCompany = form.service === "التأمين والمركبات";
+    const needsBusCompany = form.service === "السفر البري";
+    const needsAirline = form.service === "حجز تذاكر الطيران";
+    const entityOptions = needsInsuranceCompany
+      ? INSURANCE_COMPANIES
+      : needsBusCompany
+        ? BUS_COMPANIES
+        : needsAirline
+          ? AIRLINE_COMPANIES
+          : [];
+    const needsEntityChoice = entityOptions.length > 0;
+    const selectedEntity = form.selectedEntity === OTHER_ENTITY_OPTION
+      ? form.otherEntityName.trim()
+      : form.selectedEntity;
+
+    if (needsEntityChoice && (!form.selectedEntity || !selectedEntity)) {
+      showNotice("يرجى اختيار الجهة المناسبة أو كتابة اسمها في خيار جهة أخرى.");
+      return;
+    }
+
+    const requestDetails = selectedEntity
+      ? `${form.details.trim()}\n\nالجهة المختارة: ${selectedEntity}`
+      : form.details.trim();
+
     const request = {
       id: `ENG-${Date.now().toString().slice(-8)}`,
       ...form,
+      selectedEntity,
+      details: requestDetails,
       createdAt: new Date().toLocaleString("ar-SD"),
       status: "قيد المراجعة",
       providerName: "",
     };
 
-    setRequests((current) => [request, ...current]);
-    setForm(initialForm);
-    setTrackingPhone(request.phone);
-    setActiveTab("requests");
+    try {
+      const savedRequest = isSupabaseConfigured
+        ? await createServiceRequest(request)
+        : request;
+      setRequests((current) => [savedRequest, ...current]);
+      setTrackingPhone(savedRequest.phone);
+      setActiveTab("requests");
 
-    showNotice(`تم حفظ طلبك. رقم الطلب: ${request.id}`);
+      if (selectedAttachments.length) {
+        try {
+          await uploadServiceRequestAttachments(savedRequest, selectedAttachments);
+          setSelectedAttachments([]);
+          setForm(initialForm);
+          showNotice(`تم حفظ الطلب ورفع المرفقات بأمان إلى مساحة المراجعة. ستظل مخفية عن مقدم الخدمة حتى اعتمادها. رقم الطلب: ${savedRequest.id}`);
+        } catch (attachmentError) {
+          setPendingAttachmentRequest(savedRequest);
+          showNotice(`تم حفظ الطلب رقم ${savedRequest.id}، لكن تعذر إكمال رفع المرفقات: ${attachmentError.message || "خطأ غير معروف"}. اضغط «حفظ وإرسال الطلب» مرة أخرى لإعادة محاولة رفع الملفات دون إنشاء طلب مكرر.`);
+          return;
+        }
+      } else {
+        setForm(initialForm);
+        showNotice(isSupabaseConfigured
+          ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
+          : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+      }
+    } catch (error) {
+      showNotice(error.message || "تعذر حفظ الطلب في قاعدة البيانات.");
+    }
+  }
+
+  async function openRequestAttachment(attachment) {
+    try {
+      const signedUrl = await createServiceRequestAttachmentUrl(attachment);
+      window.open(signedUrl, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      showNotice(error.message || "تعذر فتح المرفق. تحقق من صلاحيات الحساب.");
+    }
+  }
+
+  async function setAttachmentReview(attachment, reviewStatus) {
+    try {
+      const updated = await reviewServiceRequestAttachment(attachment.id, reviewStatus);
+      const parentRequest = requests.find((request) => request.databaseId === updated.request_id);
+      if (parentRequest) {
+        setAttachmentsByRequest((current) => ({
+          ...current,
+          [parentRequest.id]: (current[parentRequest.id] || []).map((item) =>
+            item.id === updated.id ? { ...item, ...updated } : item
+          ),
+        }));
+      }
+      showNotice(reviewStatus === "approved" ? "تم اعتماد المرفق." : "تم رفض المرفق.");
+    } catch (error) {
+      showNotice(error.message || "تعذرت مراجعة المرفق.");
+    }
   }
 
   function updateRequest(requestId, changes) {
@@ -253,6 +568,10 @@ function App() {
   }
 
   function saveCommission(request) {
+    if (isSupabaseConfigured) {
+      showNotice("عند تفعيل Supabase، أنشئ اتفاق العمولة من صفحة العمولات والتحصيل حتى يُحفظ في سجل الخادم.");
+      return;
+    }
     const previous = commissions.find(
       (item) => item.requestId === request.id
     );
@@ -392,7 +711,7 @@ function App() {
     );
   }
 
-  function createFinanceAgreement(event) {
+  async function createFinanceAgreement(event) {
     event.preventDefault();
 
     const request = requests.find(
@@ -447,9 +766,26 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let remoteAgreement = null;
+    if (isSupabaseConfigured) {
+      try {
+        remoteAgreement = await createCommissionAgreement(request, {
+          providerName: agreementForm.providerName,
+          type,
+          serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
+          rate: type === "نسبة مئوية" ? rate : 0,
+          amount,
+        });
+      } catch (error) {
+        showNotice(error.message || "تعذر حفظ اتفاق العمولة على الخادم.");
+        return;
+      }
+    }
 
     const record = {
       requestId: request.id,
+      databaseRequestId: request.databaseId || null,
+      agreementId: remoteAgreement?.id || null,
       providerName: agreementForm.providerName,
       type,
       serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
@@ -482,10 +818,12 @@ function App() {
     );
 
     setAgreementForm(initialAgreement);
-    showNotice("تم إنشاء اتفاق العمولة وربطه بالطلب.");
+    showNotice(isSupabaseConfigured
+      ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
+      : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
   }
 
-  function registerFinancePayment(event) {
+  async function registerFinancePayment(event) {
     event.preventDefault();
 
     const record = commissions.find(
@@ -519,14 +857,18 @@ function App() {
     }
 
     const now = new Date().toLocaleString("ar-SD");
+    let payment;
+    if (isSupabaseConfigured) {
+      try {
+        payment = await addCommissionPayment(record, amount, evidence);
+      } catch (error) {
+        showNotice(error.message || "تعذر تسجيل الدفعة على الخادم.");
+        return;
+      }
+    } else {
+      payment = { id: `PAY-${Date.now()}`, amount, evidence, date: now };
+    }
     const newCollected = oldCollected + amount;
-
-    const payment = {
-      id: `PAY-${Date.now()}`,
-      amount,
-      evidence,
-      date: now,
-    };
 
     setCommissions((current) =>
       current.map((item) =>
@@ -557,7 +899,9 @@ function App() {
 
     setPaymentAmount("");
     setPaymentEvidence("");
-    showNotice(`تم تسجيل دفعة بقيمة ${money(amount)}.`);
+    showNotice(isSupabaseConfigured
+      ? `تم تسجيل دفعة بقيمة ${money(amount)} على قاعدة البيانات.`
+      : `تم تسجيل دفعة بقيمة ${money(amount)} محلياً على هذا الجهاز فقط.`);
   }
 
   function addProvider(event) {
@@ -580,11 +924,62 @@ function App() {
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
-  function updateProviderStatus(request, status) {
+  async function updateAdminRequestStatus(request, status) {
+    if (!isSupabaseConfigured) {
+      updateRequest(request.id, { status });
+      showNotice("تم تحديث الحالة محلياً على هذا الجهاز فقط.");
+      return;
+    }
+
+    try {
+      const savedRequest = await updateRemoteAdminRequestStatus(request, status);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم تحديث حالة الطلب على قاعدة البيانات.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث حالة الطلب على الخادم.");
+    }
+  }
+
+  async function assignRequestToProvider(request, provider) {
+    if (!provider) return;
+
+    try {
+      const savedRequest = await assignRemoteRequestToProvider(request, provider);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم إسناد الطلب إلى مقدم الخدمة المعتمد على قاعدة البيانات.");
+    } catch (error) {
+      showNotice(error.message || "تعذر إسناد الطلب. تحقق من صلاحيات الإدارة والترحيل.");
+    }
+  }
+
+  async function updateProviderStatus(request, status) {
     if (!["قيد التنفيذ", "مكتمل"].includes(status)) return;
 
-    updateRequest(request.id, { status });
-    showNotice("تم تحديث حالة الإحالة.");
+    if (!isSupabaseConfigured) {
+      updateRequest(request.id, { status });
+      showNotice("تم تحديث الحالة محلياً على هذا الجهاز فقط.");
+      return;
+    }
+
+    try {
+      const savedRequest = await updateAssignedRequestStatus(request, status);
+      setRequests((current) =>
+        current.map((item) =>
+          item.id === request.id ? { ...item, ...savedRequest } : item
+        )
+      );
+      showNotice("تم تحديث حالة الإحالة على قاعدة البيانات بنجاح.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث حالة الإحالة على الخادم.");
+    }
   }
 
   function openWhatsApp(
@@ -1280,26 +1675,61 @@ textarea {
             </p>
           </div>
 
-          <div className="rolebox">
-            <button
-              className={role === USER_ROLES.CUSTOMER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.CUSTOMER)}
-            >
-              واجهة العميل
-            </button>
-            <button
-              className={role === USER_ROLES.PROVIDER ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.PROVIDER)}
-            >
-              مقدم الخدمة
-            </button>
-            <button
-              className={role === USER_ROLES.ADMIN ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.ADMIN)}
-            >
-              دخول الإدارة
-            </button>
+          <div
+            role="note"
+            aria-label="رسالة ترحيب من صاحب منصة إنجاز"
+            style={{
+              maxWidth: 760,
+              margin: "0 auto 20px",
+              padding: "14px 18px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              textAlign: "center",
+              border: "1px solid rgba(244,220,161,.45)",
+              borderRadius: 15,
+              background: "rgba(255,255,255,.08)",
+              color: "#f4dca1",
+              lineHeight: 1.9
+            }}
+          >
+            <span aria-hidden="true" style={{fontSize: 27}}>🇸🇩</span>
+            <span>نتشرف بخدمتكم</span>
+            <strong style={{color: "#ffffff", fontSize: 17}}>مدير المنصة / سامي حسن العوض الفحل</strong>
           </div>
+
+          <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
+            {recoveryMode ? (
+              <form onSubmit={async(event)=>{event.preventDefault();if(newPassword.length<8){showNotice("يجب ألا تقل كلمة المرور عن 8 أحرف.");return;}if(newPassword!==confirmNewPassword){showNotice("كلمتا المرور غير متطابقتين.");return;}setAuthBusy(true);try{await updatePassword({password:newPassword});setRecoveryMode(false);setNewPassword("");setConfirmNewPassword("");showNotice("تم تحديث كلمة المرور بنجاح. يمكنك متابعة استخدام حسابك.");}catch(e){showNotice(e.message||"تعذر تحديث كلمة المرور.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+                <strong style={{gridColumn:"1/-1"}}>استعادة كلمة المرور</strong>
+                <input required type="password" minLength={8} value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" autoComplete="new-password" />
+                <input required type="password" minLength={8} value={confirmNewPassword} onChange={e=>setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" autoComplete="new-password" />
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ الحفظ…":"حفظ كلمة المرور الجديدة"}</button>
+              </form>
+            ) : authUser ? (
+              <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
+                <div>
+                  <strong>{authProfile?.full_name || authUser.email}</strong>
+                  <div style={{fontSize:12,opacity:.8}}>حساب موثق · {authProfile?.role || "customer"}</div>
+                </div>
+                <button className="btn light" onClick={async()=>{try{await signOut();setAuthUser(null);setAuthProfile(null);setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("تم تسجيل الخروج.");}catch(e){showNotice(e.message);}}}>تسجيل الخروج</button>
+              </div>
+            ) : (
+              <form onSubmit={async(event)=>{event.preventDefault();if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد. أضف إعدادات Supabase العامة إلى بيئة البناء.");return;}setAuthBusy(true);try{if(authMode==="signup"){const result=await signUpCustomer({email:authEmail,password:authPassword,fullName:authFullName,phone:authPhone});if(!result.session){showNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيد الحساب ثم سجّل الدخول.");setAuthMode("signin");}else{const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);setRole(account.profile.role==="provider"?USER_ROLES.PROVIDER:USER_ROLES.CUSTOMER);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);setAuthPassword("");showNotice("تم إنشاء حساب العميل بنجاح.");}}else{await signInWithEmail({email:authEmail,password:authPassword});const account=await getCurrentUserProfile();setAuthUser(account.user);setAuthProfile(account.profile);const remoteRequests=await listMyServiceRequests();setRequests(current=>[...remoteRequests,...current.filter(item=>!remoteRequests.some(remote=>remote.id===item.id))]);const accountRole=account.profile.role;if(accountRole==="admin"||accountRole==="deputy_admin"){setRole(USER_ROLES.ADMIN);setActiveTab("dashboard");const [adminRequests,approvedProviders]=await Promise.all([listAdminServiceRequests(),listApprovedProviders()]);setRequests(adminRequests);setRemoteProviders(approvedProviders);setProviders(approvedProviders.map(provider=>provider.business_name));}else if(accountRole==="provider"&&account.providerProfile?.approval_status==="approved"){setRole(USER_ROLES.PROVIDER);setActiveTab("provider");setSelectedProvider(account.providerProfile.business_name||"");const assignedRequests=await listAssignedProviderRequests();setRequests(assignedRequests);}else if(accountRole==="provider"){setRole(USER_ROLES.CUSTOMER);setActiveTab("home");showNotice("حساب مقدم الخدمة قيد المراجعة أو لم يُعتمد بعد.");}else{setRole(USER_ROLES.CUSTOMER);setActiveTab("home");}setAuthPassword("");showNotice("تم تسجيل الدخول بنجاح.");}}catch(e){showNotice(e.message||"تعذر إكمال المصادقة.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+                <strong style={{gridColumn:"1/-1"}}>{authMode==="signup"?"إنشاء حساب عميل جديد":"دخول آمن إلى حسابك"}</strong>
+                {authMode==="signup"&&<input required value={authFullName} onChange={e=>setAuthFullName(e.target.value)} placeholder="الاسم الكامل" autoComplete="name" />}
+                <input required type="email" value={authEmail} onChange={e=>setAuthEmail(e.target.value)} placeholder="البريد الإلكتروني" autoComplete="email" />
+                <input required type="password" minLength={8} value={authPassword} onChange={e=>setAuthPassword(e.target.value)} placeholder="كلمة المرور (8 أحرف على الأقل)" autoComplete={authMode==="signup"?"new-password":"current-password"} />
+                {authMode==="signup"&&<input value={authPhone} onChange={e=>setAuthPhone(e.target.value)} placeholder="رقم الهاتف (اختياري)" inputMode="tel" />}
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ المعالجة…":authMode==="signup"?"إنشاء الحساب":"تسجيل الدخول"}</button>
+                <button className="btn light" type="button" onClick={()=>setAuthMode(authMode==="signup"?"signin":"signup")}>{authMode==="signup"?"لدي حساب بالفعل":"إنشاء حساب جديد"}</button>
+                {authMode==="signin"&&<button className="btn light" type="button" disabled={authBusy} onClick={async()=>{if(!isSupabaseConfigured){showNotice("الاتصال بقاعدة البيانات غير مهيأ بعد.");return;}setAuthBusy(true);try{await sendPasswordResetEmail({email:authEmail});showNotice("إذا كان البريد مسجلاً، فستصلك رسالة آمنة لاستعادة كلمة المرور. تحقق من صندوق الوارد والرسائل غير المرغوب فيها.");}catch(e){showNotice(e.message||"تعذر إرسال رسالة الاستعادة.");}finally{setAuthBusy(false);}}}>نسيت كلمة المرور؟</button>}
+                <small style={{gridColumn:"1/-1",opacity:.8}}>{isSupabaseConfigured?"اتصال الحسابات مهيأ. صلاحيات الإدارة تُقرأ من قاعدة البيانات ولا يمكن اختيارها يدوياً.":"واجهة المصادقة جاهزة؛ يلزم ضبط VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY لتفعيلها."}</small>
+              </form>
+            )}
+          </section>
 
           <nav className="nav" aria-label="القائمة الرئيسية">
             {navItems.map(([key, label]) => (
@@ -1585,6 +2015,57 @@ textarea {
                   </select>
                 </div>
 
+                {(form.service === "التأمين والمركبات" || form.service === "السفر البري" || form.service === "حجز تذاكر الطيران") && (
+                  <>
+                    <div className="field">
+                      <label htmlFor="selectedEntity">
+                        {form.service === "التأمين والمركبات"
+                          ? "شركة التأمين"
+                          : form.service === "السفر البري"
+                            ? "شركة الباص"
+                            : "شركة الطيران"}
+                      </label>
+                      <select
+                        id="selectedEntity"
+                        name="selectedEntity"
+                        value={form.selectedEntity}
+                        onChange={updateForm}
+                        required
+                      >
+                        <option value="">
+                          اختر {form.service === "التأمين والمركبات"
+                            ? "شركة التأمين"
+                            : form.service === "السفر البري"
+                              ? "شركة الباص"
+                              : "شركة الطيران"}
+                        </option>
+                        {(form.service === "التأمين والمركبات"
+                          ? INSURANCE_COMPANIES
+                          : form.service === "السفر البري"
+                            ? BUS_COMPANIES
+                            : AIRLINE_COMPANIES
+                        ).map((company) => (
+                          <option key={company} value={company}>{company}</option>
+                        ))}
+                        <option value={OTHER_ENTITY_OPTION}>جهة أخرى (اكتب الاسم)</option>
+                      </select>
+                    </div>
+                    {form.selectedEntity === OTHER_ENTITY_OPTION && (
+                      <div className="field">
+                        <label htmlFor="otherEntityName">اسم الجهة الأخرى</label>
+                        <input
+                          id="otherEntityName"
+                          name="otherEntityName"
+                          value={form.otherEntityName}
+                          onChange={updateForm}
+                          required
+                          placeholder="اكتب اسم شركة التأمين أو الباص أو الطيران"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
+
                 <div className="field">
                   <label htmlFor="location">المدينة / المنطقة</label>
                   <input id="location" name="location" value={form.location} onChange={updateForm} placeholder="مثال: الدامر" />
@@ -1594,11 +2075,38 @@ textarea {
                   <label htmlFor="details">تفاصيل الطلب</label>
                   <textarea id="details" name="details" value={form.details} onChange={updateForm} required placeholder="اكتب تفاصيل الخدمة والمعلومات الضرورية..." />
                 </div>
+
+                <div className="field full">
+                  <label htmlFor="requestAttachments">مرفقات الطلب (صور أو PDF)</label>
+                  <input
+                    id="requestAttachments"
+                    type="file"
+                    accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf"
+                    multiple
+                    onChange={handleAttachmentChange}
+                    aria-describedby="attachmentHelp"
+                  />
+                  <small id="attachmentHelp" className="muted">
+                    سيتم رفع الملفات إلى مساحة خاصة عند إرسال الطلب، وتظل بانتظار مراجعة الإدارة قبل إتاحتها لمقدم الخدمة. الحد الأقصى 5 ملفات، و10 ميغابايت للملف.
+                  </small>
+                  {selectedAttachments.length > 0 && (
+                    <ul style={{margin:"10px 0 0",paddingRight:20}}>
+                      {selectedAttachments.map((file,index) => (
+                        <li key={file.name + "-" + file.lastModified + "-" + index} style={{marginBottom:6}}>
+                          <span>{file.name} — {(file.size / (1024 * 1024)).toFixed(2)} MB</span>
+                          <button type="button" className="btn light" style={{marginRight:8,padding:"3px 9px"}} onClick={() => removeAttachment(index)}>
+                            إزالة
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
               </div>
 
               <div className="actions">
                 <button className="btn goldbtn" type="submit">حفظ وإرسال الطلب</button>
-                <span className="muted">يُحفظ الطلب محلياً على هذا الجهاز في هذه النسخة التجريبية.</span>
+                <span className="muted">{isSupabaseConfigured ? "سيُحفظ الطلب في حسابك بعد تسجيل الدخول." : "يُحفظ الطلب محلياً على هذا الجهاز في النسخة التجريبية."}</span>
               </div>
             </form>
           </>
@@ -1609,7 +2117,7 @@ textarea {
             <div className="section-head">
               <h2>طلباتي</h2>
               <p className="muted">
-                أدخل رقم الهاتف الذي استخدمته عند تقديم الطلب لعرض الطلبات المحفوظة على هذا الجهاز.
+                {isSupabaseConfigured ? "طلبات حسابك تُحمّل من الخادم؛ استخدم رقم الهاتف لتصفية القائمة." : "أدخل رقم الهاتف الذي استخدمته لعرض الطلبات المحفوظة على هذا الجهاز."}
               </p>
             </div>
 
@@ -1640,7 +2148,7 @@ textarea {
             {!trackingPhone.trim() && <div className="empty">أدخل رقم هاتفك لعرض طلباتك.</div>}
 
             <p className="muted">
-              تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه.
+              {isSupabaseConfigured ? "الطلبات المرتبطة بحسابك تُقرأ من قاعدة البيانات، وتظل بيانات الطلبات القديمة المحلية محفوظة على الجهاز." : "تنبيه: الطلبات في هذه النسخة محفوظة داخل المتصفح على الجهاز نفسه."}
             </p>
           </>
         )}
@@ -1768,13 +2276,42 @@ textarea {
                   <p>المنطقة: {r.location || "غير محددة"}</p>
                   <p>{r.details}</p>
 
+                  {isSupabaseConfigured && (
+                    <div className="panel" style={{marginTop:12}}>
+                      <h4>مرفقات الطلب ومراجعتها</h4>
+                      {(attachmentsByRequest[r.id] || []).length === 0 && (
+                        <p className="muted">لا توجد مرفقات مسجلة لهذا الطلب.</p>
+                      )}
+                      {(attachmentsByRequest[r.id] || []).map((attachment) => (
+                        <div key={attachment.id} style={{display:"flex",gap:8,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",padding:"8px 0",borderBottom:"1px solid #e6e9ef"}}>
+                          <div>
+                            <strong>{attachment.original_name}</strong>
+                            <p className="muted">{(attachment.size_bytes / (1024 * 1024)).toFixed(2)} MB · {
+                              attachment.review_status === "pending" ? "بانتظار المراجعة" :
+                              attachment.review_status === "approved" ? "معتمد" : "مرفوض"
+                            }</p>
+                          </div>
+                          <div className="actions">
+                            <button type="button" className="btn light" onClick={() => void openRequestAttachment(attachment)}>معاينة آمنة</button>
+                            {attachment.review_status === "pending" && (
+                              <>
+                                <button type="button" className="btn goldbtn" onClick={() => void setAttachmentReview(attachment, "approved")}>اعتماد</button>
+                                <button type="button" className="btn light" onClick={() => void setAttachmentReview(attachment, "rejected")}>رفض</button>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
                   <div className="two">
                     <div className="field">
                       <label>حالة الطلب</label>
                       <select
                         value={r.status}
                         onChange={(e) =>
-                          updateRequest(r.id, { status: e.target.value })
+                          void updateAdminRequestStatus(r, e.target.value)
                         }
                       >
                         {REQUEST_STATUSES.map((status) => (
@@ -1786,16 +2323,25 @@ textarea {
                     <div className="field">
                       <label>مقدم الخدمة المسؤول</label>
                       <select
-                        value={r.providerName || previousCommission?.providerName || ""}
+                        value={isSupabaseConfigured ? (r.providerId || "") : (r.providerName || previousCommission?.providerName || "")}
                         disabled={agreementLocked || Boolean(previousCommission)}
-                        onChange={(e) =>
-                          updateRequest(r.id, { providerName: e.target.value })
-                        }
+                        onChange={(e) => {
+                          if (isSupabaseConfigured) {
+                            const provider = remoteProviders.find((item) => item.id === e.target.value);
+                            if (provider) void assignRequestToProvider(r, provider);
+                          } else {
+                            updateRequest(r.id, { providerName: e.target.value });
+                          }
+                        }}
                       >
                         <option value="">لم يتم التحديد</option>
-                        {providers.map((name) => (
-                          <option key={name}>{name}</option>
-                        ))}
+                        {isSupabaseConfigured
+                          ? remoteProviders.map((provider) => (
+                              <option key={provider.id} value={provider.id}>{provider.business_name}</option>
+                            ))
+                          : providers.map((name) => (
+                              <option key={name} value={name}>{name}</option>
+                            ))}
                       </select>
                     </div>
                   </div>
@@ -2332,18 +2878,10 @@ textarea {
             </div>
 
             <div className="panel">
-              <div className="field">
-                <label>اسم مقدم الخدمة</label>
-                <select
-                  value={selectedProvider}
-                  onChange={(e) => setSelectedProvider(e.target.value)}
-                >
-                  <option value="">اختر اسم مقدم الخدمة</option>
-                  {providers.map((name) => (
-                    <option key={name}>{name}</option>
-                  ))}
-                </select>
-              </div>
+              <strong>الحساب المعتمد</strong>
+              <p>{authProfile?.full_name || authUser?.email}</p>
+              <p className="muted">{selectedProvider}</p>
+              <small className="muted">تظهر هنا الإحالات المسندة إلى حساب مقدم الخدمة الحالي فقط.</small>
             </div>
 
             {selectedProvider && providerRequests.length === 0 && (
