@@ -97,16 +97,14 @@ export async function getCurrentUserProfile() {
 
   if (profileError) throw profileError;
 
-  let providerProfile = null;
-  if (profile.role === "provider") {
-    const { data: providerData, error: providerError } = await client
-      .from("provider_profiles")
-      .select("id, business_name, approval_status")
-      .eq("user_id", authData.user.id)
-      .maybeSingle();
-    if (providerError) throw providerError;
-    providerProfile = providerData;
-  }
+  // Read the user's own provider application regardless of the current role.
+  // A pending applicant remains a customer until a trusted admin provisions access.
+  const { data: providerProfile, error: providerError } = await client
+    .from("provider_profiles")
+    .select("id, business_name, description, approval_status")
+    .eq("user_id", authData.user.id)
+    .maybeSingle();
+  if (providerError) throw providerError;
 
   return { user: authData.user, profile, providerProfile };
 }
@@ -131,4 +129,78 @@ export async function requestPasswordReset(email) {
   }
   const { error } = await client.auth.resetPasswordForEmail(normalizedEmail);
   if (error) throw error;
+}
+
+
+/**
+ * Update the password after Supabase has established a PASSWORD_RECOVERY session.
+ */
+export async function updatePassword(password) {
+  const client = requireSupabase();
+  const normalizedPassword = String(password || "");
+  if (normalizedPassword.length < 8) {
+    throw new Error("يجب ألا تقل كلمة المرور عن 8 أحرف.");
+  }
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) {
+    throw new Error("انتهت صلاحية رابط الاستعادة. اطلب رابطاً جديداً من صفحة الدخول.");
+  }
+  const { error } = await client.auth.updateUser({ password: normalizedPassword });
+  if (error) throw error;
+}
+
+/**
+ * Submit one provider application. The client can only create a pending row
+ * for the authenticated user; it cannot choose a role or approval status.
+ */
+export async function submitProviderApplication({ businessName, description }) {
+  const client = requireSupabase();
+  const normalizedName = String(businessName || "").trim();
+  const normalizedDescription = String(description || "").trim();
+  if (!normalizedName || !normalizedDescription) {
+    throw new Error("اسم النشاط ووصف الخدمات مطلوبان.");
+  }
+  if (normalizedName.length > 120 || normalizedDescription.length > 1000) {
+    throw new Error("تجاوزت البيانات الحد المسموح.");
+  }
+
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError;
+  if (!authData.user) throw new Error("سجّل الدخول أولاً لتقديم طلب الانضمام.");
+
+  const { data: existing, error: lookupError } = await client
+    .from("provider_profiles")
+    .select("id, business_name, description, approval_status")
+    .eq("user_id", authData.user.id)
+    .maybeSingle();
+  if (lookupError) throw lookupError;
+  if (existing) return existing;
+
+  const { data, error } = await client
+    .from("provider_profiles")
+    .insert({
+      user_id: authData.user.id,
+      business_name: normalizedName,
+      description: normalizedDescription,
+      approval_status: "pending",
+    })
+    .select("id, business_name, description, approval_status")
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Admin-only queue. The database RLS policy remains the authority.
+ */
+export async function listProviderApplications() {
+  const client = requireSupabase();
+  const { data, error } = await client
+    .from("provider_profiles")
+    .select("id, user_id, business_name, description, approval_status")
+    .eq("approval_status", "pending")
+    .order("business_name", { ascending: true });
+  if (error) throw error;
+  return data || [];
 }
