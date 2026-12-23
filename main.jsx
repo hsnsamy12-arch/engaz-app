@@ -599,9 +599,9 @@ function App() {
       showNotice("يرجى استكمال الاسم والهاتف واسم النشاط والمنطقة ووصف الخدمة.");
       return;
     }
-    const normalizedPhone = data.phone.replace(/\\s+/g, "");
+    const normalizedPhone = data.phone.replace(/\s+/g, "");
     const duplicate = providerApplications.some((item) =>
-      item.phone.replace(/\\s+/g, "") === normalizedPhone && item.status !== "مرفوض"
+      item.phone.replace(/\s+/g, "") === normalizedPhone && item.status !== "مرفوض"
     );
     if (duplicate) {
       showNotice("يوجد طلب انضمام سابق بهذا الرقم قيد المراجعة أو معتمد.");
