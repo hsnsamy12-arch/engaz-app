@@ -1508,6 +1508,31 @@ textarea {
             </p>
           </div>
 
+          <div
+            role="note"
+            aria-label="رسالة ترحيب من صاحب منصة إنجاز"
+            style={{
+              maxWidth: 760,
+              margin: "0 auto 20px",
+              padding: "14px 18px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              textAlign: "center",
+              border: "1px solid rgba(244,220,161,.45)",
+              borderRadius: 15,
+              background: "rgba(255,255,255,.08)",
+              color: "#f4dca1",
+              lineHeight: 1.9
+            }}
+          >
+            <span aria-hidden="true" style={{fontSize: 27}}>🇸🇩</span>
+            <span>ترحيب حار بكم في إنجاز</span>
+            <strong style={{color: "#ffffff", fontSize: 17}}>سامي حسن العوض الفحل</strong>
+          </div>
+
           <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
             {recoveryMode ? (
               <form onSubmit={async(event)=>{event.preventDefault();if(newPassword.length<8){showNotice("يجب ألا تقل كلمة المرور عن 8 أحرف.");return;}if(newPassword!==confirmNewPassword){showNotice("كلمتا المرور غير متطابقتين.");return;}setAuthBusy(true);try{await updatePassword({password:newPassword});setRecoveryMode(false);setNewPassword("");setConfirmNewPassword("");showNotice("تم تحديث كلمة المرور بنجاح. يمكنك متابعة استخدام حسابك.");}catch(e){showNotice(e.message||"تعذر تحديث كلمة المرور.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
