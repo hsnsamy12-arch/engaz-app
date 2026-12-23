@@ -10,6 +10,8 @@ create table if not exists public.service_request_status_events (
     references public.service_requests(id) on delete restrict,
   old_status text not null,
   new_status text not null,
+  old_provider_id uuid references public.provider_profiles(id) on delete set null,
+  new_provider_id uuid references public.provider_profiles(id) on delete set null,
   actor_id uuid references auth.users(id) on delete set null,
   actor_role text not null,
   created_at timestamptz not null default now()
@@ -116,10 +118,16 @@ begin
         old.status, new.status;
     end if;
 
+  end if;
+
+  if new.status is distinct from old.status
+     or new.provider_id is distinct from old.provider_id then
     insert into public.service_request_status_events (
-      service_request_id, old_status, new_status, actor_id, actor_role
+      service_request_id, old_status, new_status,
+      old_provider_id, new_provider_id, actor_id, actor_role
     ) values (
-      old.id, old.status, new.status, auth.uid(), actor_role
+      old.id, old.status, new.status,
+      old.provider_id, new.provider_id, auth.uid(), actor_role
     );
   end if;
 
