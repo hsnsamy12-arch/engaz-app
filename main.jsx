@@ -1843,7 +1843,7 @@ textarea {
 
               <div className="field full">
                 <label htmlFor="request-files">المرفقات (صور أو PDF أو تسجيل صوتي، حتى 10 ميجابايت للملف)</label>
-                <input key={authUser?.id || "signed-out"} id="request-files" type="file" multiple disabled={!isSupabaseConfigured} accept="application/pdf,image/jpeg,image/png,image/webp,audio/webm,audio/ogg,audio/mpeg,audio/mp4,audio/aac" onChange={(e) => setRequestFiles(Array.from(e.target.files || []))} />
+                <input key={authUser?.id || "signed-out"} id="request-files" type="file" multiple disabled={!isSupabaseConfigured} accept="application/pdf,image/jpeg,image/png,image/webp,audio/webm,audio/ogg,audio/mpeg,audio/mp4,audio/aac" onChange={(e) => { setRequestFiles(Array.from(e.target.files || [])); e.target.value = ""; }} />
                 {!isSupabaseConfigured && <small className="muted">رفع المرفقات يتطلب اتصال Supabase وحساباً موثقاً.</small>}
                 {requestFiles.length > 0 && <small className="muted">{requestFiles.map((file) => file.name).join("، ")}</small>}
               </div>
