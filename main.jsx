@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders } from "./supabaseClient.js";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -155,6 +156,9 @@ function App() {
     fullName: "", phone: "", email: "", businessName: "",
     service: services[0].title, location: "", description: "",
   });
+  const [providerAuthPassword, setProviderAuthPassword] = useState("");
+  const [providerAuthBusy, setProviderAuthBusy] = useState(false);
+  const [remoteApprovedProviders, setRemoteApprovedProviders] = useState([]);
 
   const [selectedProvider, setSelectedProvider] = useState("");
   const [newProvider, setNewProvider] = useState("");
@@ -180,6 +184,15 @@ function App() {
     }
   }, [requests, commissions, providers, providerApplications]);
 
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    let active = true;
+    fetchApprovedProviders()
+      .then((rows) => { if (active) setRemoteApprovedProviders(rows); })
+      .catch((error) => { if (active) setNotice(`تعذر تحميل مقدمي الخدمة المعتمدين: ${error.message}`); });
+    return () => { active = false; };
+  }, []);
+
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return services;
@@ -190,13 +203,16 @@ function App() {
   }, [search]);
 
   // لا يظهر في دليل العملاء إلا مقدمو الخدمة الذين اعتمدتهم الإدارة.
-  const approvedProviders = useMemo(
-    () => providerApplications.filter((item) => item.status === "approved"),
-    [providerApplications]
-  );
+  const approvedProviders = remoteApprovedProviders;
   const providersForService = (serviceTitle) => approvedProviders.filter(
-    (item) => item.service === serviceTitle
-  );
+    (item) => item.service_title === serviceTitle
+  ).map((item) => ({
+    id: item.id,
+    businessName: item.business_name,
+    location: item.location,
+    description: item.description,
+    publicPhone: item.public_phone,
+  }));
 
   const myRequests = useMemo(() => {
     const phone = trackingPhone.replace(/\s+/g, "");
@@ -610,33 +626,45 @@ function App() {
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
-  function submitProviderApplication(event) {
+  async function submitProviderApplication(event, authMode = "signup") {
     event.preventDefault();
     const data = Object.fromEntries(
       Object.entries(providerApplication).map(([key, value]) => [key, String(value || "").trim()])
     );
-    if (!data.fullName || !data.phone || !data.businessName || !data.location || !data.description) {
-      showNotice("يرجى استكمال الاسم والهاتف واسم النشاط والمنطقة ووصف الخدمة.");
+    if (!data.fullName || !data.phone || !data.email || !providerAuthPassword || !data.businessName || !data.location || !data.description) {
+      showNotice("يرجى إدخال الاسم والهاتف والبريد وكلمة المرور وبيانات النشاط كاملة.");
       return;
     }
-    const normalizedPhone = data.phone.replace(/\s+/g, "");
-    const duplicate = providerApplications.some((item) =>
-      item.phone.replace(/\s+/g, "") === normalizedPhone && item.status !== "مرفوض"
-    );
-    if (duplicate) {
-      showNotice("يوجد طلب انضمام سابق بهذا الرقم قيد المراجعة أو معتمد.");
+    if (!supabaseConfigured) {
+      showNotice("الربط غير مفعّل بعد. أضف إعدادات Supabase إلى بيئة البناء أولاً.");
       return;
     }
-    const application = {
-      id: `PVA-${Date.now().toString().slice(-8)}`,
-      ...data,
-      status: "pending",
-      submittedAt: new Date().toLocaleString("ar-SD"),
-    };
-    setProviderApplications((current) => [application, ...current]);
-    setProviderApplication({ fullName: "", phone: "", email: "", businessName: "", service: services[0].title, location: "", description: "" });
-    setActiveTab("home");
-    showNotice("تم استلام طلب الانضمام محلياً. هذه نسخة تجريبية ولا تعني إنشاء حساب دخول أو اعتماداً فعلياً.");
+    setProviderAuthBusy(true);
+    try {
+      if (authMode === "signin") {
+        await signInWithEmail({ email: data.email, password: providerAuthPassword });
+      } else {
+        const auth = await signUpWithEmail({
+          email: data.email,
+          password: providerAuthPassword,
+          fullName: data.fullName,
+          phone: data.phone,
+        });
+        if (!auth.access_token) {
+          showNotice("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده، ثم ارجع واختر «دخول وإرسال الطلب».");
+          return;
+        }
+      }
+      await saveProviderApplication(data);
+      setProviderApplication({ fullName: "", phone: "", email: "", businessName: "", service: services[0].title, location: "", description: "" });
+      setProviderAuthPassword("");
+      setActiveTab("home");
+      showNotice("تم إرسال طلب الانضمام إلى إنجاز بنجاح. سيظل قيد المراجعة حتى اعتماد الإدارة.");
+    } catch (error) {
+      showNotice(`تعذر إكمال العملية: ${error.message}`);
+    } finally {
+      setProviderAuthBusy(false);
+    }
   }
 
   function reviewProviderApplication(applicationId, decision) {
@@ -1427,14 +1455,15 @@ textarea {
               <div className="two">
                 <div className="field"><label>الاسم الكامل *</label><input value={providerApplication.fullName} onChange={(e) => setProviderApplication((v) => ({ ...v, fullName: e.target.value }))} required /></div>
                 <div className="field"><label>رقم الهاتف *</label><input type="tel" value={providerApplication.phone} onChange={(e) => setProviderApplication((v) => ({ ...v, phone: e.target.value }))} required /></div>
-                <div className="field"><label>البريد الإلكتروني (اختياري)</label><input type="email" value={providerApplication.email} onChange={(e) => setProviderApplication((v) => ({ ...v, email: e.target.value }))} /></div>
+                <div className="field"><label>البريد الإلكتروني *</label><input type="email" autoComplete="email" value={providerApplication.email} onChange={(e) => setProviderApplication((v) => ({ ...v, email: e.target.value }))} required /></div>
+                <div className="field"><label>كلمة المرور *</label><input type="password" autoComplete="new-password" minLength="8" value={providerAuthPassword} onChange={(e) => setProviderAuthPassword(e.target.value)} required /></div>
                 <div className="field"><label>اسم الشركة أو النشاط *</label><input value={providerApplication.businessName} onChange={(e) => setProviderApplication((v) => ({ ...v, businessName: e.target.value }))} required /></div>
                 <div className="field"><label>مجال الخدمة *</label><select value={providerApplication.service} onChange={(e) => setProviderApplication((v) => ({ ...v, service: e.target.value }))}>{services.map((item) => <option key={item.title} value={item.title}>{item.title}</option>)}</select></div>
                 <div className="field"><label>الولاية والمدينة *</label><input value={providerApplication.location} onChange={(e) => setProviderApplication((v) => ({ ...v, location: e.target.value }))} required /></div>
                 <div className="field full"><label>وصف الخدمات والخبرة *</label><textarea rows="4" value={providerApplication.description} onChange={(e) => setProviderApplication((v) => ({ ...v, description: e.target.value }))} required /></div>
               </div>
-              <div className="warning">هذه المرحلة تحفظ طلباً تجريبياً على الجهاز فقط. لا ترفع مستندات حساسة هنا؛ سيُربط النموذج لاحقاً بالمصادقة والتخزين الخاص في Supabase.</div>
-              <div className="actions"><button className="btn goldbtn" type="submit">إرسال طلب الانضمام</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
+              <div className="warning">يُنشأ الحساب بصلاحية عميل أولاً، ويُرسل طلب مقدم الخدمة بحالة «قيد المراجعة». لا تُمنح صلاحية مقدم خدمة قبل اعتماد الإدارة. استخدم البريد نفسه وكلمة المرور نفسها عند العودة لتسجيل الدخول.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={providerAuthBusy}>{providerAuthBusy ? "جارٍ الإرسال..." : "إنشاء حساب وإرسال الطلب"}</button><button className="btn light" type="button" disabled={providerAuthBusy} onClick={(event) => submitProviderApplication(event, "signin")}>دخول وإرسال الطلب</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
             </form>
           </>
         )}
@@ -1568,7 +1597,7 @@ textarea {
                         <div className="item" key={provider.id}>
                           <b>{provider.businessName}</b>
                           <small>{provider.location} · {provider.description}</small>
-                          <small>مسؤول النشاط: {provider.fullName}</small>
+                          <small>{provider.publicPhone ? `للتواصل: ${provider.publicPhone}` : "بيانات التواصل متاحة بعد التنسيق"}</small>
                           <button
                             className="btn light"
                             type="button"
