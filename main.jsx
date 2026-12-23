@@ -5,6 +5,7 @@ import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
 import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
+import { uploadRequestAttachment, listRequestAttachments, reviewRequestAttachment, createRequestAttachmentUrl } from "./src/lib/attachments";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -164,6 +165,8 @@ function App() {
   const [paymentRequestId, setPaymentRequestId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentEvidence, setPaymentEvidence] = useState("");
+  const [requestFiles, setRequestFiles] = useState([]);
+  const [requestAttachments, setRequestAttachments] = useState({});
 
   useEffect(() => {
     // Authenticated records belong to the signed-in account on the server.
@@ -177,6 +180,25 @@ function App() {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
   }, [requests, commissions, providers]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !authUser || !requests.length) {
+      setRequestAttachments({});
+      return;
+    }
+    let active = true;
+    Promise.all(
+      requests.filter((item) => item.databaseId).map(async (item) => [
+        item.databaseId,
+        await listRequestAttachments(item.databaseId),
+      ])
+    ).then((entries) => {
+      if (active) setRequestAttachments(Object.fromEntries(entries));
+    }).catch(() => {
+      if (active) setNotice("تعذر تحميل قائمة المرفقات. تحقق من إعدادات وسياسات الملفات.");
+    });
+    return () => { active = false; };
+  }, [authUser, requests]);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -318,13 +340,27 @@ function App() {
       const savedRequest = isSupabaseConfigured
         ? await createServiceRequest(request)
         : request;
+      let attachmentWarning = "";
+      if (requestFiles.length && isSupabaseConfigured) {
+        for (const file of requestFiles) {
+          try {
+            await uploadRequestAttachment(savedRequest, file);
+          } catch (attachmentError) {
+            attachmentWarning = attachmentError.message || "تعذر رفع أحد المرفقات.";
+            break;
+          }
+        }
+      }
       setRequests((current) => [savedRequest, ...current]);
+      setRequestFiles([]);
       setForm(initialForm);
       setTrackingPhone(savedRequest.phone);
       setActiveTab("requests");
-      showNotice(isSupabaseConfigured
-        ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}`
-        : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
+      showNotice(attachmentWarning
+        ? `تم حفظ الطلب، لكن تعذر إكمال رفع المرفقات: ${attachmentWarning}`
+        : isSupabaseConfigured
+          ? `تم حفظ طلبك في حسابك على الخادم. رقم الطلب: ${savedRequest.id}. المرفقات الجديدة قيد المراجعة الإدارية.`
+          : `تم حفظ طلبك محلياً. رقم الطلب: ${savedRequest.id}`);
     } catch (error) {
       showNotice(error.message || "تعذر حفظ الطلب في قاعدة البيانات.");
     }
@@ -693,6 +729,30 @@ function App() {
     setProviders((current) => [...current, name]);
     setNewProvider("");
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
+  }
+
+  async function openRequestAttachment(attachment) {
+    try {
+      const url = await createRequestAttachmentUrl(attachment);
+      window.open(url, "_blank", "noopener,noreferrer");
+    } catch (error) {
+      showNotice(error.message || "تعذر فتح المرفق. قد لا تكون لديك صلاحية الاطلاع عليه.");
+    }
+  }
+
+  async function updateAttachmentReview(attachment, status) {
+    try {
+      const saved = await reviewRequestAttachment(attachment.id, status);
+      setRequestAttachments((current) => ({
+        ...current,
+        [saved.service_request_id]: (current[saved.service_request_id] || []).map((item) =>
+          item.id === saved.id ? saved : item
+        ),
+      }));
+      showNotice(status === "approved" ? "تم اعتماد المرفق وأصبح متاحاً وفق الصلاحيات." : "تم رفض المرفق؛ لن يظهر للعميل أو مقدم الخدمة.");
+    } catch (error) {
+      showNotice(error.message || "تعذر تحديث قرار مراجعة المرفق.");
+    }
   }
 
   async function updateAdminRequestStatus(request, status) {
@@ -1764,6 +1824,13 @@ textarea {
                 </div>
               </div>
 
+              <div className="field full">
+                <label htmlFor="request-files">المرفقات (صور أو PDF أو تسجيل صوتي، حتى 10 ميجابايت للملف)</label>
+                <input id="request-files" type="file" multiple disabled={!isSupabaseConfigured} accept="application/pdf,image/jpeg,image/png,image/webp,audio/webm,audio/ogg,audio/mpeg,audio/mp4,audio/aac" onChange={(e) => setRequestFiles(Array.from(e.target.files || []))} />
+                {!isSupabaseConfigured && <small className="muted">رفع المرفقات يتطلب اتصال Supabase وحساباً موثقاً.</small>}
+                {requestFiles.length > 0 && <small className="muted">{requestFiles.map((file) => file.name).join("، ")}</small>}
+              </div>
+
               <div className="actions">
                 <button className="btn goldbtn" type="submit">حفظ وإرسال الطلب</button>
                 <span className="muted">{isSupabaseConfigured ? "سيُحفظ الطلب في حسابك بعد تسجيل الدخول." : "يُحفظ الطلب محلياً على هذا الجهاز في النسخة التجريبية."}</span>
@@ -1802,6 +1869,12 @@ textarea {
                   الاسم: {r.name} · الهاتف: {r.phone} · المنطقة: {r.location || "غير محددة"}
                 </p>
                 <p className="muted">تاريخ التسجيل: {r.createdAt}</p>
+                {(requestAttachments[r.databaseId] || []).filter((attachment) => attachment.review_status === "approved").map((attachment) => (
+                  <div className="actions" key={attachment.id}>
+                    <span className="muted">مرفق معتمد: {attachment.file_name}</span>
+                    <button className="btn light" type="button" onClick={() => void openRequestAttachment(attachment)}>فتح المرفق</button>
+                  </div>
+                ))}
               </article>
             ))}
 
@@ -1935,6 +2008,23 @@ textarea {
                   <p>العميل: {r.name} · الهاتف: {r.phone}</p>
                   <p>المنطقة: {r.location || "غير محددة"}</p>
                   <p>{r.details}</p>
+                  {(requestAttachments[r.databaseId] || []).length > 0 && (
+                    <div className="panel">
+                      <h4>مرفقات الطلب ومراجعتها</h4>
+                      {(requestAttachments[r.databaseId] || []).map((attachment) => (
+                        <div className="record" key={attachment.id}>
+                          <p>{attachment.file_name} · {attachment.review_status === "pending" ? "قيد المراجعة" : attachment.review_status === "approved" ? "معتمد" : "مرفوض"}</p>
+                          <div className="actions">
+                            <button className="btn light" type="button" onClick={() => void openRequestAttachment(attachment)}>معاينة</button>
+                            {attachment.review_status === "pending" && <>
+                              <button className="btn goldbtn" type="button" onClick={() => void updateAttachmentReview(attachment, "approved")}>اعتماد</button>
+                              <button className="btn light" type="button" onClick={() => void updateAttachmentReview(attachment, "rejected")}>رفض</button>
+                            </>}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="two">
                     <div className="field">
@@ -2531,6 +2621,12 @@ textarea {
                   <p className="muted">رقم الإحالة: {r.id}</p>
                   <p>المنطقة: {r.location || "غير محددة"}</p>
                   <p>تفاصيل الخدمة: {r.details}</p>
+                  {(requestAttachments[r.databaseId] || []).filter((attachment) => attachment.review_status === "approved").map((attachment) => (
+                    <div className="actions" key={attachment.id}>
+                      <span className="muted">مرفق معتمد: {attachment.file_name}</span>
+                      <button className="btn light" type="button" onClick={() => void openRequestAttachment(attachment)}>فتح المرفق</button>
+                    </div>
+                  ))}
 
                   <div className="field">
                     <label>تحديث حالة التنفيذ</label>
