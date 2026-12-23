@@ -160,6 +160,7 @@ function App() {
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
   const [search, setSearch] = useState("");
+  const [providerLocationSearch, setProviderLocationSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -187,6 +188,15 @@ function App() {
       `${item.title} ${item.description}`.toLowerCase().includes(q)
     );
   }, [search]);
+
+  // لا يظهر في دليل العملاء إلا مقدمو الخدمة الذين اعتمدتهم الإدارة.
+  const approvedProviders = useMemo(
+    () => providerApplications.filter((item) => item.status === "approved"),
+    [providerApplications]
+  );
+  const providersForService = (serviceTitle) => approvedProviders.filter(
+    (item) => item.service === serviceTitle
+  );
 
   const myRequests = useMemo(() => {
     const phone = trackingPhone.replace(/\s+/g, "");
@@ -1533,27 +1543,64 @@ textarea {
                 placeholder="ابحث عن خدمة..."
                 aria-label="البحث عن خدمة"
               />
+              <input
+                value={providerLocationSearch}
+                onChange={(e) => setProviderLocationSearch(e.target.value)}
+                placeholder="صفِّ مقدمي الخدمة حسب الولاية أو المدينة..."
+                aria-label="تصفية مقدمي الخدمة حسب الموقع"
+              />
             </div>
 
             <div className="grid">
-              {filteredServices.map((s) => (
-                <article className="service" key={s.title}>
-                  <div className="ico">{s.icon}</div>
-                  <h3>{s.title}</h3>
-                  <p>{s.description}</p>
-                  <div className="actions">
-                    <button
-                      className="btn light"
-                      onClick={() => {
-                        setForm((f) => ({ ...f, service: s.title }));
-                        setActiveTab("request");
-                      }}
-                    >
-                      اطلب هذه الخدمة
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {filteredServices.map((s) => {
+                const locationQuery = providerLocationSearch.trim().toLowerCase();
+                const matchingProviders = providersForService(s.title).filter((provider) =>
+                  !locationQuery || String(provider.location || "").toLowerCase().includes(locationQuery)
+                );
+                return (
+                  <article className="service" key={s.title}>
+                    <div className="ico">{s.icon}</div>
+                    <h3>{s.title}</h3>
+                    <p>{s.description}</p>
+                    <div className="approved-provider-list">
+                      <strong>مقدمو الخدمة المعتمدون</strong>
+                      {matchingProviders.length ? matchingProviders.map((provider) => (
+                        <div className="item" key={provider.id}>
+                          <b>{provider.businessName}</b>
+                          <small>{provider.location} · {provider.description}</small>
+                          <small>مسؤول النشاط: {provider.fullName}</small>
+                          <button
+                            className="btn light"
+                            type="button"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                service: s.title,
+                                details: "أرغب في التواصل مع " + provider.businessName + " بخصوص خدمة " + s.title + ".",
+                                location: provider.location,
+                              }));
+                              setActiveTab("request");
+                            }}
+                          >
+                            اطلب هذه الخدمة
+                          </button>
+                        </div>
+                      )) : <p className="muted">لا يوجد مقدم معتمد لهذا المجال{locationQuery ? " في الموقع المحدد" : " حالياً"}.</p>}
+                    </div>
+                    <div className="actions">
+                      <button
+                        className="btn light"
+                        onClick={() => {
+                          setForm((f) => ({ ...f, service: s.title }));
+                          setActiveTab("request");
+                        }}
+                      >
+                        أرسل طلباً عاماً لهذه الخدمة
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             {!filteredServices.length && (
