@@ -9,6 +9,7 @@ on:
       - main
       - docs/current-implementation-status
       - feat/supabase-foundation
+      - feat/email-auth-recovery
   workflow_dispatch:
 
 permissions:
@@ -33,6 +34,9 @@ jobs:
 
       - name: Verify lockfile and install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Audit dependency vulnerabilities
+        run: npm audit --audit-level=high
 
       - name: Build web application
         run: npm run build
