@@ -179,11 +179,13 @@ begin
           from public.service_request_attachments a
           join public.service_requests sr
             on sr.id = a.service_request_id
-          where a.bucket_id = bucket_id
-            and a.object_path = name
+          where a.bucket_id = objects.bucket_id
+            and a.object_path = objects.name
             and a.owner_id = auth.uid()
             and a.review_status = 'pending'
             and sr.customer_id = auth.uid()
+            and split_part(objects.name, '/', 1) = auth.uid()::text
+            and split_part(objects.name, '/', 2) = a.service_request_id::text
         )
       );
   end if;
@@ -203,8 +205,8 @@ begin
           exists (
             select 1
             from public.service_request_attachments a
-            where a.bucket_id = bucket_id
-              and a.object_path = name
+            where a.bucket_id = objects.bucket_id
+              and a.object_path = objects.name
               and a.owner_id = auth.uid()
           )
           or public.current_user_role() in ('admin', 'deputy_admin')
@@ -215,8 +217,8 @@ begin
               on sr.id = a.service_request_id
             join public.provider_profiles pp
               on pp.id = sr.provider_id
-            where a.bucket_id = bucket_id
-              and a.object_path = name
+            where a.bucket_id = objects.bucket_id
+              and a.object_path = objects.name
               and a.review_status = 'approved'
               and pp.user_id = auth.uid()
               and pp.approval_status = 'approved'
@@ -239,8 +241,8 @@ begin
         and exists (
           select 1
           from public.service_request_attachments a
-          where a.bucket_id = bucket_id
-            and a.object_path = name
+          where a.bucket_id = objects.bucket_id
+            and a.object_path = objects.name
             and a.owner_id = auth.uid()
             and a.review_status = 'pending'
         )
