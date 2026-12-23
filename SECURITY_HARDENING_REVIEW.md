@@ -51,6 +51,8 @@ If PR #4 migrations are not yet present in the target database, review and apply
 - Confirm rejected attachments are not shown to the customer/provider.
 - Confirm the request audit trail records actor, role, status, and provider assignment changes.
 
-## Known deployment limitation
+## Known deployment limitations
 
-The branch contains client code and SQL migrations, but no migration has been run against the production Supabase project. SQL behavior, Storage policies, authentication/RLS interactions, and real-device upload/download flows still require staging verification before release.
+- The branch contains client code and SQL migrations, but no migration has been run against the production Supabase project. SQL behavior, Storage policies, authentication/RLS interactions, and real-device upload/download flows still require staging verification before release.
+- Commission payment evidence in the current ledger remains a text reference/description. It is not a verified bank receipt or proof-of-payment attachment.
+- Legacy local records are preserved in the existing browser keys but are not automatically imported into authenticated accounts because their owner cannot be safely inferred.
