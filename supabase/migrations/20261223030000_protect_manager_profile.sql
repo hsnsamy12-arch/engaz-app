@@ -9,4 +9,9 @@ revoke update, delete, truncate
   on table public.profiles
   from anon, authenticated;
 
+-- Also revoke any column-level UPDATE grants that are independent of table grants.
+revoke update (id, full_name, phone, role)
+  on table public.profiles
+  from anon, authenticated;
+
 commit;
