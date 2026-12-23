@@ -1,4 +1,4 @@
-import { requireSupabase } from "./supabase";
+import { isSupabaseConfigured, requireSupabase, supabase } from "./supabase";
 
 /**
  * Create a customer account. The role is intentionally fixed to customer:
@@ -138,8 +138,11 @@ export async function getCurrentUserProfile() {
 }
 
 export function onAuthStateChange(callback) {
-  const client = requireSupabase();
-  const { data } = client.auth.onAuthStateChange((event, session) => {
+  // The app also supports local-demo mode without Supabase environment values.
+  // In that mode there is no remote auth listener to subscribe to.
+  if (!isSupabaseConfigured || !supabase) return () => {};
+
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
     callback({ event, session });
   });
   return () => data.subscription.unsubscribe();
