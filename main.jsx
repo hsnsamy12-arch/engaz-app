@@ -1693,8 +1693,8 @@ textarea {
             }}
           >
             <span aria-hidden="true" style={{fontSize: 27}}>🇸🇩</span>
-            <span>ترحيب حار بكم في إنجاز</span>
-            <strong style={{color: "#ffffff", fontSize: 17}}>سامي حسن العوض الفحل</strong>
+            <span>نتشرف بخدمتكم</span>
+            <strong style={{color: "#ffffff", fontSize: 17}}>مدير المنصة / سامي حسن العوض الفحل</strong>
           </div>
 
           <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
