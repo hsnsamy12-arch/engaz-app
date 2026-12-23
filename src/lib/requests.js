@@ -192,6 +192,22 @@ export async function uploadServiceRequestAttachments(request, files) {
   if (authError) throw authError;
   if (!authData.user) throw new Error("سجّل الدخول أولاً لرفع المرفقات.");
 
+  // Make retries idempotent for files whose metadata was saved successfully.
+  // Count matching files rather than using a Set so intentional duplicate selections remain valid.
+  const { data: existingAttachments, error: existingError } = await client
+    .from("service_request_attachments")
+    .select("original_name, mime_type, size_bytes")
+    .eq("request_id", request.databaseId)
+    .eq("customer_id", authData.user.id);
+  if (existingError) throw existingError;
+
+  const existingCounts = new Map();
+  for (const item of existingAttachments || []) {
+    const key = JSON.stringify([item.original_name, item.mime_type, Number(item.size_bytes)]);
+    existingCounts.set(key, (existingCounts.get(key) || 0) + 1);
+  }
+
+  const seenCounts = new Map();
   const uploaded = [];
   for (const file of files) {
     const extension = file.name.split(".").pop()?.toLowerCase() || "";
@@ -201,6 +217,13 @@ export async function uploadServiceRequestAttachments(request, files) {
     }
     if (file.size < 1 || file.size > 10 * 1024 * 1024) {
       throw new Error(`حجم الملف ${file.name} غير مسموح به.`);
+    }
+
+    const fileKey = JSON.stringify([file.name.slice(0, 255), expectedMime, file.size]);
+    const occurrence = (seenCounts.get(fileKey) || 0) + 1;
+    seenCounts.set(fileKey, occurrence);
+    if (occurrence <= (existingCounts.get(fileKey) || 0)) {
+      continue;
     }
 
     const storagePath = `${authData.user.id}/${request.databaseId}/${createAttachmentId()}.${extension}`;
