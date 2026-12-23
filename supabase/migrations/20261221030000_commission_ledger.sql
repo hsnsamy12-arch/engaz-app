@@ -1,5 +1,6 @@
 -- Persistent commission agreements and append-only payment ledger.
 -- Apply only after confirming the existing service_requests schema and current_user_role().
+-- Agreement edits are allowed only before the first payment; payment rows remain append-only.
 
 begin;
 
@@ -41,9 +42,13 @@ alter table public.service_commission_payments enable row level security;
 
 grant select, insert on public.service_commission_agreements to authenticated;
 revoke update, delete, truncate on public.service_commission_agreements from anon, authenticated;
+-- Only business terms may be edited, and only until the first payment exists.
+grant update (provider_name, calculation_type, service_value, rate, amount)
+  on public.service_commission_agreements to authenticated;
+
 grant select, insert on public.service_commission_payments to authenticated;
-revoke delete, truncate on public.service_commission_agreements from anon, authenticated;
 revoke update, delete, truncate on public.service_commission_payments from anon, authenticated;
+revoke delete, truncate on public.service_commission_agreements from anon, authenticated;
 
 do $$
 begin
@@ -59,6 +64,13 @@ begin
         public.current_user_role() in ('admin','deputy_admin')
         and created_by = auth.uid()
       );
+  end if;
+  if not exists (select 1 from pg_policies where schemaname='public' and tablename='service_commission_agreements' and policyname='commission_agreements_admin_update_before_payment') then
+    create policy commission_agreements_admin_update_before_payment
+      on public.service_commission_agreements
+      for update to authenticated
+      using (public.current_user_role() in ('admin','deputy_admin'))
+      with check (public.current_user_role() in ('admin','deputy_admin'));
   end if;
 
   if not exists (select 1 from pg_policies where schemaname='public' and tablename='service_commission_payments' and policyname='commission_payments_admin_read') then
@@ -77,11 +89,12 @@ begin
 end
 $$;
 
+-- Empty search_path prevents object-shadowing; all referenced objects are schema-qualified.
 create or replace function public.guard_commission_agreement_update()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 begin
   if exists (
@@ -94,6 +107,8 @@ begin
 end;
 $$;
 
+revoke all on function public.guard_commission_agreement_update() from public, anon, authenticated;
+
 drop trigger if exists service_commission_agreement_lock_after_payment
   on public.service_commission_agreements;
 create trigger service_commission_agreement_lock_after_payment
@@ -104,7 +119,7 @@ create or replace function public.guard_commission_payment_total()
 returns trigger
 language plpgsql
 security definer
-set search_path = public
+set search_path = ''
 as $$
 declare
   agreement_amount numeric(14,2);
@@ -130,6 +145,8 @@ begin
   return new;
 end;
 $$;
+
+revoke all on function public.guard_commission_payment_total() from public, anon, authenticated;
 
 drop trigger if exists service_commission_payment_total_guard
   on public.service_commission_payments;
