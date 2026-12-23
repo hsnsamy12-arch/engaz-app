@@ -2,7 +2,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
-import { getCurrentUserProfile, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer } from "./src/lib/auth";
+import { getCurrentUserProfile, onAuthStateChange, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer, updatePassword } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus } from "./src/lib/requests";
 import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 
@@ -156,11 +156,24 @@ function App() {
   const [authBusy, setAuthBusy] = useState(false);
   const [authUser, setAuthUser] = useState(null);
   const [authProfile, setAuthProfile] = useState(null);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmNewPassword, setConfirmNewPassword] = useState("");
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentEvidence, setPaymentEvidence] = useState("");
+
+  useEffect(() => {
+    return onAuthStateChange(({ event }) => {
+      if (event === "PASSWORD_RECOVERY") {
+        setRecoveryMode(true);
+        setAuthPassword("");
+        setNotice("أدخل كلمة المرور الجديدة لإكمال استعادة حسابك.");
+      }
+    });
+  }, []);
 
   useEffect(() => {
     try {
@@ -1447,7 +1460,14 @@ textarea {
           </div>
 
           <section style={{maxWidth: 620, margin: "18px auto", padding: 16, border: "1px solid rgba(244,220,161,.35)", borderRadius: 16, background: "rgba(255,255,255,.08)"}}>
-            {authUser ? (
+            {recoveryMode ? (
+              <form onSubmit={async(event)=>{event.preventDefault();if(newPassword.length<8){showNotice("يجب ألا تقل كلمة المرور عن 8 أحرف.");return;}if(newPassword!==confirmNewPassword){showNotice("كلمتا المرور غير متطابقتين.");return;}setAuthBusy(true);try{await updatePassword({password:newPassword});setRecoveryMode(false);setNewPassword("");setConfirmNewPassword("");showNotice("تم تحديث كلمة المرور بنجاح. يمكنك متابعة استخدام حسابك.");}catch(e){showNotice(e.message||"تعذر تحديث كلمة المرور.");}finally{setAuthBusy(false);}}} style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:9,alignItems:"center"}}>
+                <strong style={{gridColumn:"1/-1"}}>استعادة كلمة المرور</strong>
+                <input required type="password" minLength={8} value={newPassword} onChange={e=>setNewPassword(e.target.value)} placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)" autoComplete="new-password" />
+                <input required type="password" minLength={8} value={confirmNewPassword} onChange={e=>setConfirmNewPassword(e.target.value)} placeholder="تأكيد كلمة المرور الجديدة" autoComplete="new-password" />
+                <button className="btn goldbtn" type="submit" disabled={authBusy}>{authBusy?"جارٍ الحفظ…":"حفظ كلمة المرور الجديدة"}</button>
+              </form>
+            ) : authUser ? (
               <div style={{display:"flex",gap:12,alignItems:"center",justifyContent:"space-between",flexWrap:"wrap"}}>
                 <div>
                   <strong>{authProfile?.full_name || authUser.email}</strong>
