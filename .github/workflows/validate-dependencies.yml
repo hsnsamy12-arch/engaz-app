@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: validate-dependencies-${{ github.workflow }}-${{ github.ref }}
@@ -25,12 +25,17 @@ jobs:
     steps:
       - name: Checkout branch
         uses: actions/checkout@v5
+        with:
+          persist-credentials: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
+
+      - name: Apply compatible dependency security updates
+        run: npm audit fix --package-lock-only --ignore-scripts --no-fund
 
       - name: Verify lockfile and install dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -40,3 +45,16 @@ jobs:
 
       - name: Build web application
         run: npm run build
+
+      - name: Commit safe lockfile updates on branch pushes
+        if: github.event_name == 'push'
+        run: |
+          if git diff --quiet -- package-lock.json; then
+            echo "No lockfile changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package-lock.json
+          git commit -m "fix: update vulnerable npm dependencies"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
