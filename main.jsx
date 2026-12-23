@@ -331,6 +331,14 @@ function App() {
       showNotice("يجب ألا يتجاوز حجم كل مرفق 10 ميجابايت.");
       return;
     }
+    const allowedAttachmentTypes = [
+      "application/pdf", "image/jpeg", "image/png", "image/webp",
+      "audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/aac",
+    ];
+    if (requestFiles.some((file) => !allowedAttachmentTypes.includes(file.type))) {
+      showNotice("نوع أحد المرفقات غير مدعوم. استخدم PDF أو صورة أو ملفاً صوتياً مدعوماً.");
+      return;
+    }
 
     if (isSupabaseConfigured && !authUser) {
       showNotice("سجّل الدخول أولاً حتى يُحفظ طلبك في حسابك.");
