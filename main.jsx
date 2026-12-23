@@ -92,10 +92,22 @@ const learningCategories = [
   ["🧑‍🏫", "تبادل الخبرات", "مساحة مستقبلية للاستفادة من خبرات الآخرين."],
 ];
 
+const INSURANCE_COMPANIES = [
+  "شركة الشرق الأوسط للتأمين",
+  "شركة شيكان للتأمين",
+  "شركة التأمين السودانية",
+  "شركة النيلين للتأمين",
+  "أفريقانو للتأمين",
+];
+const BUS_COMPANIES = ["أرسنال", "وطنية", "حدباي"];
+const OTHER_ENTITY_OPTION = "__other__";
+
 const initialForm = {
   name: "",
   phone: "",
   service: services[0].title,
+  selectedEntity: "",
+  otherEntityName: "",
   details: "",
   location: "",
 };
@@ -303,7 +315,12 @@ function App() {
 
   function updateForm(event) {
     const { name, value } = event.target;
-    setForm((current) => ({ ...current, [name]: value }));
+    setForm((current) => ({
+      ...current,
+      [name]: value,
+      ...(name === "service" ? { selectedEntity: "", otherEntityName: "" } : {}),
+      ...(name === "selectedEntity" && value !== OTHER_ENTITY_OPTION ? { otherEntityName: "" } : {}),
+    }));
   }
 
   async function submitRequest(event) {
@@ -319,9 +336,32 @@ function App() {
       return;
     }
 
+    const needsInsuranceCompany = form.service === "التأمين والمركبات";
+    const needsBusCompany = form.service === "السفر البري";
+    const entityOptions = needsInsuranceCompany
+      ? INSURANCE_COMPANIES
+      : needsBusCompany
+        ? BUS_COMPANIES
+        : [];
+    const needsEntityChoice = entityOptions.length > 0;
+    const selectedEntity = form.selectedEntity === OTHER_ENTITY_OPTION
+      ? form.otherEntityName.trim()
+      : form.selectedEntity;
+
+    if (needsEntityChoice && (!form.selectedEntity || !selectedEntity)) {
+      showNotice("يرجى اختيار شركة التأمين أو شركة الباص، أو كتابة اسم الجهة الأخرى.");
+      return;
+    }
+
+    const requestDetails = selectedEntity
+      ? `${form.details.trim()}\n\nالجهة المختارة: ${selectedEntity}`
+      : form.details.trim();
+
     const request = {
       id: `ENG-${Date.now().toString().slice(-8)}`,
       ...form,
+      selectedEntity,
+      details: requestDetails,
       createdAt: new Date().toLocaleString("ar-SD"),
       status: "قيد المراجعة",
       providerName: "",
@@ -1773,6 +1813,42 @@ textarea {
                     {services.map((s) => <option key={s.title}>{s.title}</option>)}
                   </select>
                 </div>
+
+                {(form.service === "التأمين والمركبات" || form.service === "السفر البري") && (
+                  <>
+                    <div className="field">
+                      <label htmlFor="selectedEntity">
+                        {form.service === "التأمين والمركبات" ? "شركة التأمين" : "شركة الباص"}
+                      </label>
+                      <select
+                        id="selectedEntity"
+                        name="selectedEntity"
+                        value={form.selectedEntity}
+                        onChange={updateForm}
+                        required
+                      >
+                        <option value="">اختر {form.service === "التأمين والمركبات" ? "شركة التأمين" : "شركة الباص"}</option>
+                        {(form.service === "التأمين والمركبات" ? INSURANCE_COMPANIES : BUS_COMPANIES).map((company) => (
+                          <option key={company} value={company}>{company}</option>
+                        ))}
+                        <option value={OTHER_ENTITY_OPTION}>جهة أخرى (اكتب الاسم)</option>
+                      </select>
+                    </div>
+                    {form.selectedEntity === OTHER_ENTITY_OPTION && (
+                      <div className="field">
+                        <label htmlFor="otherEntityName">اسم الجهة الأخرى</label>
+                        <input
+                          id="otherEntityName"
+                          name="otherEntityName"
+                          value={form.otherEntityName}
+                          onChange={updateForm}
+                          required
+                          placeholder="اكتب اسم شركة التأمين أو الباص"
+                        />
+                      </div>
+                    )}
+                  </>
+                )}
 
                 <div className="field">
                   <label htmlFor="location">المدينة / المنطقة</label>
