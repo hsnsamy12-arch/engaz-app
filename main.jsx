@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders, fetchProviderApplicationsForReview, reviewProviderApplicationOnServer, fetchMyProfile, fetchPaymentAccounts, addPaymentAccount, setPaymentAccountActive, signOutLocal } from "./supabaseClient.js";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -12,6 +13,8 @@ const USER_ROLES = {
 const STORAGE_KEY = "engaz_saved_requests_v1";
 const COMMISSION_KEY = "engaz_commission_records_v1";
 const PROVIDERS_KEY = "engaz_providers_v1";
+// طلبات الانضمام التجريبية؛ لا تستبدل نظام المصادقة الحقيقي.
+const PROVIDER_APPLICATIONS_KEY = "engaz_provider_applications_v1";
 
 const REQUEST_STATUSES = [
   "قيد المراجعة",
@@ -48,6 +51,16 @@ const services = [
   { icon: "🧰", title: "الخدمات المنزلية والمهنية", description: "الوصول إلى مقدمي الخدمات المنزلية والمهنية حسب المنطقة." },
   { icon: "🩺", title: "حجز المواعيد الطبية", description: "المساعدة في الاستفسار وتنسيق مواعيد الزيارة لدى مقدمي الخدمات الصحية." },
   { icon: "📊", title: "المحاسبة وخدمات الأعمال", description: "المساعدة في الخدمات المحاسبية والإدارية وخدمات أصحاب الأعمال." },
+  { icon: "🌾", title: "الزراعة والإنتاج الحيواني", description: "ربط المزارعين بموردي المدخلات والمعدات والخدمات الزراعية والمنتجات المحلية." },
+  { icon: "🚜", title: "تأجير المعدات والآليات", description: "عرض معدات البناء والزراعة والمولدات والآليات المتاحة للإيجار وفق اتفاق واضح." },
+  { icon: "🤝", title: "الدلالة والوساطة", description: "الوساطة في السيارات والعقارات والمحلات والمنتجات والخدمات، مع توثيق الاتفاق والعمولة قبل إتمام العملية." },
+  { icon: "📸", title: "التصوير والإنتاج الإعلامي", description: "التنسيق لخدمات التصوير الفوتوغرافي والفيديو والمونتاج وإنتاج المحتوى." },
+  { icon: "🎉", title: "المناسبات والضيافة", description: "تنظيم المناسبات وتنسيق القاعات والضيافة والتجهيزات والخدمات المرتبطة بها." },
+  { icon: "🌍", title: "الترجمة والخدمات اللغوية", description: "ربط العملاء بالمترجمين ومقدمي خدمات التدقيق والتحرير اللغوي." },
+  { icon: "⚖️", title: "الخدمات القانونية", description: "الوصول إلى المحامين والمستشارين القانونيين المرخصين للاستشارات والإجراءات النظامية." },
+  { icon: "🐄", title: "الخدمات البيطرية", description: "التنسيق للوصول إلى الأطباء البيطريين وخدمات رعاية الحيوانات ومستلزماتها." },
+  { icon: "💧", title: "المياه والآبار", description: "التنسيق لخدمات حفر وصيانة الآبار ومضخات المياه وشبكات الإمداد." },
+  { icon: "📦", title: "التخزين والتغليف", description: "ربط التجار والأفراد بخدمات تخزين البضائع وتجهيزها وتغليفها للنقل." },
 ];
 
 const featuredProviders = [
@@ -136,13 +149,40 @@ function App() {
       "شركة الشرق الأوسط للتأمين",
     ])
   );
+  const [providerApplications, setProviderApplications] = useState(() =>
+    readStorage(PROVIDER_APPLICATIONS_KEY, [])
+  );
+  const [providerApplication, setProviderApplication] = useState({
+    fullName: "", phone: "", email: "", businessName: "",
+    service: services[0].title, location: "", description: "",
+  });
+  const [providerAuthPassword, setProviderAuthPassword] = useState("");
+  const [providerAuthBusy, setProviderAuthBusy] = useState(false);
+  const [remoteApprovedProviders, setRemoteApprovedProviders] = useState([]);
+  const [remoteProviderApplications, setRemoteProviderApplications] = useState([]);
 
   const [selectedProvider, setSelectedProvider] = useState("");
   const [newProvider, setNewProvider] = useState("");
   const [form, setForm] = useState(initialForm);
   const [search, setSearch] = useState("");
+  const [providerLocationSearch, setProviderLocationSearch] = useState("");
+  const [busBooking, setBusBooking] = useState({ departure: "الدامر", destination: "شندي", company: "الأرسنال", travelDate: "", passengers: "1" });
+  const [busTrips, setBusTrips] = useState(() => readStorage("engaz_bus_trips_v1", []));
+  const [busTripDraft, setBusTripDraft] = useState({ company: "الأرسنال", departure: "الدامر", destination: "شندي", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminLoginBusy, setAdminLoginBusy] = useState(false);
+  const [serverAdminVerified, setServerAdminVerified] = useState(false);
+  const [paymentAccounts, setPaymentAccounts] = useState([]);
+  const [paymentAccountBusy, setPaymentAccountBusy] = useState(false);
+  const [paymentAccountDraft, setPaymentAccountDraft] = useState({
+    bankName: "بنك الخرطوم",
+    accountHolder: "سامي حسن العوض الفحل",
+    accountNumber: "",
+    branchName: "",
+  });
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -154,10 +194,21 @@ function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(requests));
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
       localStorage.setItem(PROVIDERS_KEY, JSON.stringify(providers));
+      localStorage.setItem(PROVIDER_APPLICATIONS_KEY, JSON.stringify(providerApplications));
+      localStorage.setItem("engaz_bus_trips_v1", JSON.stringify(busTrips));
     } catch {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
-  }, [requests, commissions, providers]);
+  }, [requests, commissions, providers, providerApplications, busTrips]);
+
+  useEffect(() => {
+    if (!supabaseConfigured) return;
+    let active = true;
+    fetchApprovedProviders()
+      .then((rows) => { if (active) setRemoteApprovedProviders(rows); })
+      .catch((error) => { if (active) setNotice(`تعذر تحميل مقدمي الخدمة المعتمدين: ${error.message}`); });
+    return () => { active = false; };
+  }, []);
 
   const filteredServices = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -167,6 +218,18 @@ function App() {
       `${item.title} ${item.description}`.toLowerCase().includes(q)
     );
   }, [search]);
+
+  // لا يظهر في دليل العملاء إلا مقدمو الخدمة الذين اعتمدتهم الإدارة.
+  const approvedProviders = remoteApprovedProviders;
+  const providersForService = (serviceTitle) => approvedProviders.filter(
+    (item) => item.service_title === serviceTitle
+  ).map((item) => ({
+    id: item.id,
+    businessName: item.business_name,
+    location: item.location,
+    description: item.description,
+    publicPhone: item.public_phone,
+  }));
 
   const myRequests = useMemo(() => {
     const phone = trackingPhone.replace(/\s+/g, "");
@@ -203,6 +266,105 @@ function App() {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  }
+
+  async function submitAdminLogin(event) {
+    event.preventDefault();
+    if (!adminEmail.trim() || !adminPassword) {
+      showNotice("أدخل البريد الإلكتروني وكلمة المرور.");
+      return;
+    }
+    if (!supabaseConfigured) {
+      showNotice("إعدادات Supabase غير مكتملة؛ تعذر التحقق من صلاحية الإدارة.");
+      return;
+    }
+    setAdminLoginBusy(true);
+    try {
+      await signInWithEmail({ email: adminEmail.trim(), password: adminPassword });
+      const profile = await fetchMyProfile();
+      if (!profile || !["admin", "deputy_admin"].includes(profile.role)) {
+        signOutLocal();
+        setServerAdminVerified(false);
+        showNotice("هذا الحساب لا يملك صلاحية إدارة معتمدة على الخادم.");
+        return;
+      }
+      setServerAdminVerified(true);
+      setRole(USER_ROLES.ADMIN);
+      setActiveTab("dashboard");
+      setAdminPassword("");
+      try {
+        setRemoteProviderApplications(await fetchProviderApplicationsForReview());
+      } catch (reviewError) {
+        setRemoteProviderApplications([]);
+        showNotice(`تم التحقق من الإدارة، لكن تعذر تحميل طلبات مقدمي الخدمة: ${reviewError.message}`);
+      }
+      try {
+        setPaymentAccounts(await fetchPaymentAccounts());
+        showNotice("تم التحقق من صلاحية الإدارة من قاعدة البيانات وتحميل حسابات الاستقبال.");
+      } catch (accountError) {
+        setPaymentAccounts([]);
+        showNotice(`تم التحقق من صلاحية الإدارة، لكن تعذر تحميل حسابات الاستقبال: ${accountError.message}. تحقق من تطبيق ترحيل الدفع.`);
+      }
+    } catch (error) {
+      signOutLocal();
+      setServerAdminVerified(false);
+      showNotice(`تعذر تسجيل دخول الإدارة: ${error.message}`);
+    } finally {
+      setAdminLoginBusy(false);
+    }
+  }
+
+  async function saveReceivingAccount(event) {
+    event.preventDefault();
+    if (!serverAdminVerified) {
+      showNotice("يلزم تسجيل دخول إداري موثّق قبل إضافة حساب استقبال.");
+      return;
+    }
+    const account = {
+      ...paymentAccountDraft,
+      bankName: paymentAccountDraft.bankName.trim(),
+      accountHolder: paymentAccountDraft.accountHolder.trim(),
+      accountNumber: paymentAccountDraft.accountNumber.replace(/\s+/g, ""),
+    };
+    if (!account.bankName || !account.accountHolder || !/^[0-9]{4,64}$/.test(account.accountNumber)) {
+      showNotice("أدخل اسم البنك واسم صاحب الحساب ورقم حساب صحيحاً.");
+      return;
+    }
+    setPaymentAccountBusy(true);
+    try {
+      await addPaymentAccount(account);
+      setPaymentAccounts(await fetchPaymentAccounts());
+      setPaymentAccountDraft((current) => ({ ...current, accountNumber: "" }));
+      showNotice("تمت إضافة حساب الاستقبال في قاعدة البيانات. راجع حالته قبل إتاحته للعملاء.");
+    } catch (error) {
+      showNotice(`تعذرت إضافة الحساب: ${error.message}`);
+    } finally {
+      setPaymentAccountBusy(false);
+    }
+  }
+
+  async function toggleReceivingAccount(account) {
+    if (!serverAdminVerified) return;
+    setPaymentAccountBusy(true);
+    try {
+      await setPaymentAccountActive(account.id, !account.is_active);
+      setPaymentAccounts(await fetchPaymentAccounts());
+      showNotice(account.is_active ? "تم إيقاف الحساب." : "تم تفعيل الحساب.");
+    } catch (error) {
+      showNotice(`تعذر تحديث الحساب: ${error.message}`);
+    } finally {
+      setPaymentAccountBusy(false);
+    }
+  }
+
+  function adminSignOut() {
+    signOutLocal();
+    setServerAdminVerified(false);
+    setRole(USER_ROLES.CUSTOMER);
+    setActiveTab("home");
+    setPaymentAccounts([]);
+    setRemoteProviderApplications([]);
+    showNotice("تم تسجيل الخروج من الإدارة.");
   }
 
   function switchRole(nextRole) {
@@ -580,6 +742,64 @@ function App() {
     showNotice("تمت إضافة مقدم الخدمة إلى القائمة التجريبية.");
   }
 
+  async function submitProviderApplication(event, authMode = "signup") {
+    event.preventDefault();
+    const data = Object.fromEntries(
+      Object.entries(providerApplication).map(([key, value]) => [key, String(value || "").trim()])
+    );
+    if (!data.fullName || !data.phone || !data.email || !providerAuthPassword || !data.businessName || !data.location || !data.description) {
+      showNotice("يرجى إدخال الاسم والهاتف والبريد وكلمة المرور وبيانات النشاط كاملة.");
+      return;
+    }
+    if (!supabaseConfigured) {
+      showNotice("الربط غير مفعّل بعد. أضف إعدادات Supabase إلى بيئة البناء أولاً.");
+      return;
+    }
+    setProviderAuthBusy(true);
+    try {
+      if (authMode === "signin") {
+        await signInWithEmail({ email: data.email, password: providerAuthPassword });
+      } else {
+        const auth = await signUpWithEmail({
+          email: data.email,
+          password: providerAuthPassword,
+          fullName: data.fullName,
+          phone: data.phone,
+        });
+        if (!auth.access_token) {
+          showNotice("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتأكيده، ثم ارجع واختر «دخول وإرسال الطلب».");
+          return;
+        }
+      }
+      await saveProviderApplication(data);
+      setProviderApplication({ fullName: "", phone: "", email: "", businessName: "", service: services[0].title, location: "", description: "" });
+      setProviderAuthPassword("");
+      setActiveTab("home");
+      showNotice("تم إرسال طلب الانضمام إلى إنجاز بنجاح. سيظل قيد المراجعة حتى اعتماد الإدارة.");
+    } catch (error) {
+      showNotice(`تعذر إكمال العملية: ${error.message}`);
+    } finally {
+      setProviderAuthBusy(false);
+    }
+  }
+
+  async function reviewProviderApplication(applicationId, decision) {
+    if (!serverAdminVerified) {
+      showNotice("يلزم تسجيل دخول إداري موثّق لمراجعة طلبات الانضمام.");
+      return;
+    }
+    try {
+      await reviewProviderApplicationOnServer(applicationId, decision);
+      setRemoteProviderApplications(await fetchProviderApplicationsForReview());
+      setRemoteApprovedProviders(await fetchApprovedProviders());
+      showNotice(decision === "approved"
+        ? "تم اعتماد مقدم الخدمة على الخادم وإضافته إلى الدليل المعتمد."
+        : "تم رفض طلب الانضمام على الخادم.");
+    } catch (error) {
+      showNotice(`تعذرت مراجعة طلب الانضمام: ${error.message}`);
+    }
+  }
+
   function updateProviderStatus(request, status) {
     if (!["قيد التنفيذ", "مكتمل"].includes(status)) return;
 
@@ -600,6 +820,7 @@ function App() {
   const customerNav = [
     ["home", "الرئيسية"],
     ["services", "الخدمات"],
+    ["bus-travel", "النقل والسفريات"],
     ["opportunities", "فرص العمل"],
     ["skills", "المهارات والإبداع"],
     ["learning", "التدريب والتعلم"],
@@ -612,7 +833,10 @@ function App() {
     ["dashboard", "لوحة التحكم"],
     ["manage", "إدارة الطلبات"],
     ["finance", "العمولات والتحصيل"],
+    ["payment-accounts", "حسابات استقبال المدفوعات"],
     ["providers", "مقدمو الخدمات"],
+    ["provider-applications", "طلبات الانضمام"],
+    ["bus-trips", "إدارة رحلات البصات"],
   ];
 
   const providerNav = [
@@ -1132,6 +1356,22 @@ textarea {
   margin: 12px 0;
 }
 
+
+.welcome-profile {
+  display:flex; align-items:center; gap:16px; margin:0 0 22px;
+  padding:14px 16px; border:1px solid #d6ad55; border-radius:18px;
+  background:linear-gradient(110deg,#102b50,#173d70); color:#fff;
+}
+.welcome-profile img {
+  width:104px; height:124px; object-fit:cover; object-position:center 24%;
+  border:3px solid #d6ad55; border-radius:14px; flex:0 0 auto;
+}
+.welcome-profile-copy { min-width:0; }
+.welcome-profile-copy strong { display:block; color:#f4dca1; font-size:19px; margin-bottom:7px; }
+.welcome-profile-copy span { display:block; line-height:1.9; color:#fff; }
+.welcome-flag { display:inline-flex; align-items:center; gap:8px; margin-top:8px; color:#f4dca1; font-weight:800; }
+@media(max-width:520px){ .welcome-profile{gap:11px;padding:11px}.welcome-profile img{width:82px;height:104px}.welcome-profile-copy strong{font-size:16px}.welcome-profile-copy span{font-size:13px} }
+
 .welcome-panel {
   background:
     radial-gradient(circle at 10% 10%, #d6ad5520, transparent 35%),
@@ -1295,7 +1535,7 @@ textarea {
             </button>
             <button
               className={role === USER_ROLES.ADMIN ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.ADMIN)}
+              onClick={() => { setRole(USER_ROLES.CUSTOMER); setActiveTab("admin-login"); setNotice(""); }}
             >
               دخول الإدارة
             </button>
@@ -1325,9 +1565,171 @@ textarea {
           </div>
         )}
 
+        {role === USER_ROLES.CUSTOMER && activeTab === "admin-login" && (
+          <section className="panel">
+            <div className="section-head"><h2>دخول الإدارة الآمن</h2><p className="muted">يتم التحقق من الدور من ملف المستخدم في Supabase؛ لا يكفي اختيار وضع الإدارة من الواجهة.</p></div>
+            <form onSubmit={submitAdminLogin}>
+              <div className="field"><label>البريد الإلكتروني الإداري</label><input type="email" autoComplete="username" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} required /></div>
+              <div className="field"><label>كلمة المرور</label><input type="password" autoComplete="current-password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required /></div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={adminLoginBusy}>{adminLoginBusy ? "جارٍ التحقق..." : "تسجيل دخول الإدارة"}</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
+            </form>
+            <div className="warning">تتطلب هذه الشاشة تطبيق ترحيلات قاعدة البيانات وضبط إعدادات Supabase. الحسابات ذات دور customer أو provider لا يمكنها الدخول إلى الإدارة.</div>
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "payment-accounts" && serverAdminVerified && (
+          <>
+            <div className="section-head"><h2>حسابات استقبال مدفوعات إنجاز</h2><p className="muted">إدارة الحسابات تتم عبر جلسة موثقة وصلاحية إدارية يتحقق منها الخادم.</p></div>
+            <form className="panel" onSubmit={saveReceivingAccount}>
+              <h3>إضافة حساب استقبال</h3>
+              <div className="two">
+                <div className="field"><label>اسم البنك</label><input value={paymentAccountDraft.bankName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, bankName: e.target.value }))} required /></div>
+                <div className="field"><label>اسم صاحب الحساب</label><input value={paymentAccountDraft.accountHolder} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountHolder: e.target.value }))} required /></div>
+                <div className="field"><label>رقم الحساب</label><input inputMode="numeric" autoComplete="off" value={paymentAccountDraft.accountNumber} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountNumber: e.target.value }))} placeholder="أدخل رقم الحساب عند الإضافة" required /></div>
+                <div className="field"><label>الفرع (اختياري)</label><input value={paymentAccountDraft.branchName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, branchName: e.target.value }))} /></div>
+              </div>
+              <div className="warning">لا تحفظ رقم الحساب في ملفات التطبيق أو المستودع. سيُرسل مباشرة إلى قاعدة البيانات بعد تطبيق الترحيل. لا تفعّل الحساب إلا بعد التأكد من بياناته.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={paymentAccountBusy}>{paymentAccountBusy ? "جارٍ الحفظ..." : "حفظ الحساب في قاعدة البيانات"}</button><button className="btn light" type="button" onClick={adminSignOut}>تسجيل خروج الإدارة</button></div>
+            </form>
+            <div className="panel"><h3>الحسابات المسجلة ({paymentAccounts.length})</h3>
+              {!paymentAccounts.length && <div className="empty">لا توجد حسابات مسجلة. تأكد من تطبيق ترحيل حسابات الدفع أولاً.</div>}
+              {paymentAccounts.map((account) => (
+                <article className="record" key={account.id}>
+                  <h3>{account.bank_name} · {account.account_holder}</h3>
+                  <p>رقم الحساب: {account.account_number}</p><p>الفرع: {account.branch_name || "غير محدد"} · العملة: {account.currency || "SDG"}</p>
+                  <p>الحالة: <span className="tag">{account.is_active ? "نشط" : "موقوف"}</span></p>
+                  <button className="btn light" type="button" disabled={paymentAccountBusy} onClick={() => toggleReceivingAccount(account)}>{account.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}</button>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
+          <>
+            <div className="section-head">
+              <h2>النقل والسفريات البرية</h2>
+              <p className="muted">اختر مدينة الانطلاق والوجهة وشركة النقل لإرسال طلب حجز أولي.</p>
+            </div>
+            <div className="panel">
+              <div className="two">
+                <div className="field">
+                  <label>مدينة الانطلاق</label>
+                  <select value={busBooking.departure} onChange={(e) => setBusBooking((v) => ({ ...v, departure: e.target.value }))}>
+                    <option value="الدامر">الدامر</option>
+                    <option value="عطبرة">عطبرة</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>الوجهة</label>
+                  <select value={busBooking.destination} onChange={(e) => setBusBooking((v) => ({ ...v, destination: e.target.value }))}>
+                    {["شندي", "كسلا", "مدني", "القضارف", "الخرطوم", "بورتسودان"].map((city) => <option key={city} value={city}>{city}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>شركة النقل</label>
+                  <select value={busBooking.company} onChange={(e) => setBusBooking((v) => ({ ...v, company: e.target.value }))}>
+                    {["الأرسنال", "حدباي", "وطنية", "التوكل", "شركة أخرى"].map((company) => <option key={company} value={company}>{company}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>تاريخ السفر المطلوب</label>
+                  <input type="date" value={busBooking.travelDate} onChange={(e) => setBusBooking((v) => ({ ...v, travelDate: e.target.value }))} />
+                </div>
+                <div className="field">
+                  <label>عدد المسافرين</label>
+                  <input type="number" min="1" max="10" value={busBooking.passengers} onChange={(e) => setBusBooking((v) => ({ ...v, passengers: e.target.value }))} />
+                </div>
+              </div>
+              <div className="warning">
+                الأسعار ومواعيد الرحلات وتوفر المقاعد تُعرض بعد تأكيدها من مكتب الشركة. إرسال الطلب لا يعني إصدار تذكرة أو تأكيد مقعد.
+              </div>
+              <div className="actions">
+                <button className="btn goldbtn" type="button" onClick={() => {
+                  const details = [
+                    "طلب حجز سفر بري",
+                    "الشركة: " + busBooking.company,
+                    "المسار: " + busBooking.departure + " إلى " + busBooking.destination,
+                    "تاريخ السفر: " + (busBooking.travelDate || "يرجى التنسيق"),
+                    "عدد المسافرين: " + busBooking.passengers,
+                    "يرجى تأكيد السعر والموعد وتوفر المقاعد قبل اعتماد الحجز."
+                  ].join("\n");
+                  setForm((current) => ({ ...current, service: "السفر البري", location: busBooking.departure, details }));
+                  setActiveTab("request");
+                  setNotice("أكمل اسمك ورقم هاتفك لإرسال طلب الحجز ومتابعته.");
+                }}>متابعة طلب الحجز</button>
+              </div>
+            </div>
+            <div className="section-head" style={{ marginTop: 24 }}>
+              <h2>شركات النقل في الدليل</h2>
+              <p className="muted">الشركات المدرجة مبدئياً، وتفاصيل المكاتب والأرقام والأسعار تخضع للتحقق قبل النشر.</p>
+            </div>
+            <div className="grid">
+              {["الأرسنال", "حدباي", "وطنية", "التوكل"].map((company) => (
+                <article className="provider" key={company}>
+                  <h3>{company}</h3>
+                  <p>نقطة الانطلاق المطلوبة: الدامر أو عطبرة.</p>
+                  <p>الوجهات المضافة: شندي، كسلا، مدني، القضارف.</p>
+                  <button className="btn light" type="button" onClick={() => setBusBooking((v) => ({ ...v, company }))}>اختيار الشركة</button>
+                </article>
+              ))}
+            </div>
+            <div className="panel" style={{ marginTop: 20 }}>
+              <h3>الرحلات التي اعتمدتها الإدارة</h3>
+              <p className="muted">لا تظهر هنا إلا الرحلات التي تمت مراجعتها واعتمادها. توافر المقاعد يظل رهناً بتأكيد المكتب.</p>
+              {busTrips.filter((trip) => trip.status === "approved").map((trip) => (
+                <article className="record" key={trip.id}>
+                  <h3>{trip.company} · {trip.departure} إلى {trip.destination}</h3>
+                  <p>التاريخ: {trip.travelDate || "يحدد مع المكتب"} · الزمن: {trip.departureTime || "يحدد مع المكتب"}</p>
+                  <p>السعر المعلن: {trip.price ? money(trip.price) : "يرجى الاستفسار"} · المقاعد المعلنة: {trip.seats || "تؤكد من المكتب"}</p>
+                  <p>الحجز والتواصل: {trip.contact || "عبر طلب الحجز في إنجاز"}</p>
+                  <button className="btn goldbtn" type="button" onClick={() => {
+                    setBusBooking((v) => ({ ...v, departure: trip.departure, destination: trip.destination, company: trip.company, travelDate: trip.travelDate || v.travelDate }));
+                    setForm((current) => ({ ...current, service: "السفر البري", location: trip.departure, details: ["طلب حجز رحلة منشورة", "الشركة: " + trip.company, "المسار: " + trip.departure + " إلى " + trip.destination, "التاريخ: " + (trip.travelDate || "يرجى التنسيق"), "السعر المنشور: " + (trip.price ? money(trip.price) : "غير معلن"), "يرجى تأكيد السعر والموعد وتوفر المقاعد قبل اعتماد الحجز."].join(String.fromCharCode(10)) }));
+                    setActiveTab("request");
+                    setNotice("أكمل بياناتك لإرسال طلب الحجز. الطلب لا يصدر تذكرة تلقائياً.");
+                  }}>اطلب حجز هذه الرحلة</button>
+                </article>
+              ))}
+              {!busTrips.some((trip) => trip.status === "approved") && <div className="empty">لا توجد رحلات منشورة ومعتمدة حالياً. ستظهر الرحلات بعد مراجعة الإدارة.</div>}
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "provider-register" && (
+          <>
+            <div className="section-head">
+              <h2>التسجيل كمقدم خدمة</h2>
+              <p className="muted">أرسل بيانات نشاطك لمراجعتها من إدارة إنجاز.</p>
+            </div>
+            <form className="panel" onSubmit={submitProviderApplication}>
+              <div className="two">
+                <div className="field"><label>الاسم الكامل *</label><input value={providerApplication.fullName} onChange={(e) => setProviderApplication((v) => ({ ...v, fullName: e.target.value }))} required /></div>
+                <div className="field"><label>رقم الهاتف *</label><input type="tel" value={providerApplication.phone} onChange={(e) => setProviderApplication((v) => ({ ...v, phone: e.target.value }))} required /></div>
+                <div className="field"><label>البريد الإلكتروني *</label><input type="email" autoComplete="email" value={providerApplication.email} onChange={(e) => setProviderApplication((v) => ({ ...v, email: e.target.value }))} required /></div>
+                <div className="field"><label>كلمة المرور *</label><input type="password" autoComplete="new-password" minLength="8" value={providerAuthPassword} onChange={(e) => setProviderAuthPassword(e.target.value)} required /></div>
+                <div className="field"><label>اسم الشركة أو النشاط *</label><input value={providerApplication.businessName} onChange={(e) => setProviderApplication((v) => ({ ...v, businessName: e.target.value }))} required /></div>
+                <div className="field"><label>مجال الخدمة *</label><select value={providerApplication.service} onChange={(e) => setProviderApplication((v) => ({ ...v, service: e.target.value }))}>{services.map((item) => <option key={item.title} value={item.title}>{item.title}</option>)}</select></div>
+                <div className="field"><label>الولاية والمدينة *</label><input value={providerApplication.location} onChange={(e) => setProviderApplication((v) => ({ ...v, location: e.target.value }))} required /></div>
+                <div className="field full"><label>وصف الخدمات والخبرة *</label><textarea rows="4" value={providerApplication.description} onChange={(e) => setProviderApplication((v) => ({ ...v, description: e.target.value }))} required /></div>
+              </div>
+              <div className="warning">يُنشأ الحساب بصلاحية عميل أولاً، ويُرسل طلب مقدم الخدمة بحالة «قيد المراجعة». لا تُمنح صلاحية مقدم خدمة قبل اعتماد الإدارة. استخدم البريد نفسه وكلمة المرور نفسها عند العودة لتسجيل الدخول.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={providerAuthBusy}>{providerAuthBusy ? "جارٍ الإرسال..." : "إنشاء حساب وإرسال الطلب"}</button><button className="btn light" type="button" disabled={providerAuthBusy} onClick={(event) => submitProviderApplication(event, "signin")}>دخول وإرسال الطلب</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
+            </form>
+          </>
+        )}
+
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
           <>
             <section className="panel welcome-panel">
+              <div className="welcome-profile">
+                <img src="data:image/jpeg;base64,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" alt="صورة مدير منصة إنجاز سامي حسن العوض الفحل" />
+                <div className="welcome-profile-copy">
+                  <strong>سامي حسن العوض الفحل</strong>
+                  <span>مدير منصة إنجاز</span>
+                  <span className="welcome-flag"><span aria-hidden="true">🇸🇩</span> من السودان إلى العالم</span>
+                </div>
+              </div>
               <span className="welcome-label">الإيجابية شعارنا</span>
               <h2>مرحباً بك في إنجاز</h2>
               <p>
@@ -1339,6 +1741,7 @@ textarea {
                 ويصبح لكل مهارة مكان.
               </p>
               <div className="welcome-actions">
+                <button className="btn light" onClick={() => setActiveTab("provider-register")}>انضم كمقدم خدمة</button>
                 <button className="btn goldbtn" onClick={() => setActiveTab("services")}>
                   استعرض الخدمات
                 </button>
@@ -1420,27 +1823,64 @@ textarea {
                 placeholder="ابحث عن خدمة..."
                 aria-label="البحث عن خدمة"
               />
+              <input
+                value={providerLocationSearch}
+                onChange={(e) => setProviderLocationSearch(e.target.value)}
+                placeholder="صفِّ مقدمي الخدمة حسب الولاية أو المدينة..."
+                aria-label="تصفية مقدمي الخدمة حسب الموقع"
+              />
             </div>
 
             <div className="grid">
-              {filteredServices.map((s) => (
-                <article className="service" key={s.title}>
-                  <div className="ico">{s.icon}</div>
-                  <h3>{s.title}</h3>
-                  <p>{s.description}</p>
-                  <div className="actions">
-                    <button
-                      className="btn light"
-                      onClick={() => {
-                        setForm((f) => ({ ...f, service: s.title }));
-                        setActiveTab("request");
-                      }}
-                    >
-                      اطلب هذه الخدمة
-                    </button>
-                  </div>
-                </article>
-              ))}
+              {filteredServices.map((s) => {
+                const locationQuery = providerLocationSearch.trim().toLowerCase();
+                const matchingProviders = providersForService(s.title).filter((provider) =>
+                  !locationQuery || String(provider.location || "").toLowerCase().includes(locationQuery)
+                );
+                return (
+                  <article className="service" key={s.title}>
+                    <div className="ico">{s.icon}</div>
+                    <h3>{s.title}</h3>
+                    <p>{s.description}</p>
+                    <div className="approved-provider-list">
+                      <strong>مقدمو الخدمة المعتمدون</strong>
+                      {matchingProviders.length ? matchingProviders.map((provider) => (
+                        <div className="item" key={provider.id}>
+                          <b>{provider.businessName}</b>
+                          <small>{provider.location} · {provider.description}</small>
+                          <small>{provider.publicPhone ? `للتواصل: ${provider.publicPhone}` : "بيانات التواصل متاحة بعد التنسيق"}</small>
+                          <button
+                            className="btn light"
+                            type="button"
+                            onClick={() => {
+                              setForm((current) => ({
+                                ...current,
+                                service: s.title,
+                                details: "أرغب في التواصل مع " + provider.businessName + " بخصوص خدمة " + s.title + ".",
+                                location: provider.location,
+                              }));
+                              setActiveTab("request");
+                            }}
+                          >
+                            اطلب هذه الخدمة
+                          </button>
+                        </div>
+                      )) : <p className="muted">لا يوجد مقدم معتمد لهذا المجال{locationQuery ? " في الموقع المحدد" : " حالياً"}.</p>}
+                    </div>
+                    <div className="actions">
+                      <button
+                        className="btn light"
+                        onClick={() => {
+                          setForm((f) => ({ ...f, service: s.title }));
+                          setActiveTab("request");
+                        }}
+                      >
+                        أرسل طلباً عاماً لهذه الخدمة
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
             {!filteredServices.length && (
@@ -1680,6 +2120,52 @@ textarea {
                 إنجاز منصة خدمات خاصة تربط العملاء بمقدمي الخدمات. لسنا جهة حكومية،
                 ولا نصدر التأشيرات أو الوثائق الرسمية أو وثائق التأمين؛ وتصدر هذه المستندات من الجهات المختصة وحدها.
               </p>
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "bus-trips" && (
+          <>
+            <div className="section-head">
+              <h2>إدارة رحلات البصات</h2>
+              <p className="muted">أضف بيانات الرحلة للمراجعة، ثم اعتمدها لتظهر للعملاء. هذه النسخة تحفظ البيانات محلياً على هذا الجهاز فقط.</p>
+            </div>
+            <form className="panel" onSubmit={(event) => {
+              event.preventDefault();
+              const trip = { ...busTripDraft, id: "BUS-" + Date.now().toString(36).toUpperCase(), status: "pending", createdAt: new Date().toISOString() };
+              setBusTrips((items) => [trip, ...items]);
+              setBusTripDraft({ company: "الأرسنال", departure: "الدامر", destination: "شندي", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
+              setNotice("تم حفظ الرحلة بحالة قيد المراجعة. اعتمدها بعد التحقق من بيانات الشركة.");
+            }}>
+              <div className="two">
+                <div className="field"><label>شركة النقل</label><select value={busTripDraft.company} onChange={(e) => setBusTripDraft((v) => ({ ...v, company: e.target.value }))}>{["الأرسنال", "حدباي", "وطنية", "التوكل", "شركة أخرى"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>مدينة الانطلاق</label><select value={busTripDraft.departure} onChange={(e) => setBusTripDraft((v) => ({ ...v, departure: e.target.value }))}>{["الدامر", "عطبرة"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>الوجهة</label><select value={busTripDraft.destination} onChange={(e) => setBusTripDraft((v) => ({ ...v, destination: e.target.value }))}>{["شندي", "كسلا", "مدني", "القضارف", "الخرطوم", "بورتسودان", "دنقلا", "مروي", "وجهة أخرى"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>تاريخ الرحلة</label><input type="date" value={busTripDraft.travelDate} onChange={(e) => setBusTripDraft((v) => ({ ...v, travelDate: e.target.value }))} /></div>
+                <div className="field"><label>زمن التحرك</label><input type="time" value={busTripDraft.departureTime} onChange={(e) => setBusTripDraft((v) => ({ ...v, departureTime: e.target.value }))} /></div>
+                <div className="field"><label>سعر التذكرة بالجنيه (اختياري)</label><input type="number" min="0" value={busTripDraft.price} onChange={(e) => setBusTripDraft((v) => ({ ...v, price: e.target.value }))} /></div>
+                <div className="field"><label>رقم المكتب (اختياري)</label><input type="tel" value={busTripDraft.contact} onChange={(e) => setBusTripDraft((v) => ({ ...v, contact: e.target.value }))} /></div>
+                <div className="field"><label>عدد المقاعد المعلن (اختياري)</label><input type="number" min="0" value={busTripDraft.seats} onChange={(e) => setBusTripDraft((v) => ({ ...v, seats: e.target.value }))} /></div>
+              </div>
+              <div className="warning">لا تدخل سعراً أو رقماً أو مقاعد إلا بعد تأكيدها من مكتب الشركة. اعتماد الرحلة ينشر البيانات في واجهة العملاء على هذا الجهاز فقط؛ لا يوجد حتى الآن تزامن مركزي بين الأجهزة.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit">حفظ الرحلة للمراجعة</button></div>
+            </form>
+            <div className="panel">
+              <h3>سجل الرحلات ({busTrips.length})</h3>
+              {busTrips.map((trip) => (
+                <article className="record" key={trip.id}>
+                  <h3>{trip.company} · {trip.departure} إلى {trip.destination}</h3>
+                  <p>التاريخ: {trip.travelDate || "غير محدد"} · الزمن: {trip.departureTime || "غير محدد"}</p>
+                  <p>السعر: {trip.price ? money(trip.price) : "غير معلن"} · المكتب: {trip.contact || "غير مسجل"} · المقاعد: {trip.seats || "غير معلنة"}</p>
+                  <p>الحالة: <span className="tag">{trip.status === "approved" ? "معتمدة ومنشورة" : trip.status === "rejected" ? "مرفوضة" : "قيد المراجعة"}</span></p>
+                  <div className="actions">
+                    {trip.status !== "approved" && <button className="btn goldbtn" type="button" onClick={() => { setBusTrips((items) => items.map((item) => item.id === trip.id ? { ...item, status: "approved" } : item)); setNotice("تم اعتماد الرحلة محلياً ونشرها في واجهة العميل على هذا الجهاز."); }}>اعتماد ونشر</button>}
+                    {trip.status !== "rejected" && <button className="btn light" type="button" onClick={() => setBusTrips((items) => items.map((item) => item.id === trip.id ? { ...item, status: "rejected" } : item))}>رفض</button>}
+                    <button className="btn light" type="button" onClick={() => setBusTrips((items) => items.filter((item) => item.id !== trip.id))}>حذف من السجل المحلي</button>
+                  </div>
+                </article>
+              ))}
+              {!busTrips.length && <div className="empty">لم تتم إضافة رحلات بعد.</div>}
             </div>
           </>
         )}
@@ -2278,6 +2764,24 @@ textarea {
               هذا سجل تجريبي محلي. كتابة رقم إيصال أو مرجع لا تعني التحقق من صحة التحصيل.
               لا تحذف الدفعات؛ عند وجود خطأ مالي يجب توثيق تسوية أو عكس محاسبي معتمد.
             </div>
+          </>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "provider-applications" && (
+          <>
+            <div className="section-head"><h2>طلبات انضمام مقدمي الخدمات</h2><p className="muted">هذه الطلبات تُقرأ من Supabase، وقرارات الاعتماد تُنفذ بصلاحية الإدارة على الخادم.</p></div>
+            {!remoteProviderApplications.length && <div className="empty">لا توجد طلبات معلقة حالياً، أو تعذر تحميلها. أعد تسجيل الدخول بعد التحقق من ترحيل قاعدة البيانات.</div>}
+            {remoteProviderApplications.map((application) => (
+              <article className="panel request" key={application.id}>
+                <h3>{application.business_name}</h3>
+                <span className="tag">بانتظار المراجعة</span>
+                <p>مقدم الطلب: {application.profiles?.full_name || "غير مسجل"}</p>
+                <p>الهاتف: {application.public_phone || application.profiles?.phone || "غير مسجل"}</p>
+                <p>مجال الخدمة: {application.service_title}</p><p>المنطقة: {application.location}</p><p>{application.description}</p>
+                <div className="actions"><button className="btn goldbtn" onClick={() => reviewProviderApplication(application.id, "approved")}>اعتماد مقدم الخدمة</button><button className="btn light" onClick={() => reviewProviderApplication(application.id, "rejected")}>رفض الطلب</button></div>
+              </article>
+            ))}
+            <div className="warning">لا تظهر بيانات الطلب إلا للإدارة ونائب المدير. الاعتماد لا يتم من المتصفح مباشرة؛ يتحقق الخادم من الدور والصلاحية.</div>
           </>
         )}
 
