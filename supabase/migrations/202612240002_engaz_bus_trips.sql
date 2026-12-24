@@ -133,7 +133,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if auth.uid() is null
      or (select public.current_user_role()) not in ('admin', 'deputy_admin') then
@@ -152,7 +152,7 @@ begin
     raise exception 'Booking request not found or already reviewed';
   end if;
 end;
-$;
+$$;
 
 revoke all on function public.engaz_review_bus_booking(uuid, text) from public, anon;
 grant execute on function public.engaz_review_bus_booking(uuid, text) to authenticated;
