@@ -1,7 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders } from "./supabaseClient.js";
+import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders, fetchMyProfile, fetchPaymentAccounts, addPaymentAccount, setPaymentAccountActive, signOutLocal } from "./supabaseClient.js";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -170,6 +170,18 @@ function App() {
   const [busTripDraft, setBusTripDraft] = useState({ company: "الأرسنال", departure: "الدامر", destination: "شندي", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminLoginBusy, setAdminLoginBusy] = useState(false);
+  const [serverAdminVerified, setServerAdminVerified] = useState(false);
+  const [paymentAccounts, setPaymentAccounts] = useState([]);
+  const [paymentAccountBusy, setPaymentAccountBusy] = useState(false);
+  const [paymentAccountDraft, setPaymentAccountDraft] = useState({
+    bankName: "بنك الخرطوم",
+    accountHolder: "سامي حسن العوض الفحل",
+    accountNumber: "",
+    branchName: "",
+  });
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -253,6 +265,93 @@ function App() {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  }
+
+  async function submitAdminLogin(event) {
+    event.preventDefault();
+    if (!adminEmail.trim() || !adminPassword) {
+      showNotice("أدخل البريد الإلكتروني وكلمة المرور.");
+      return;
+    }
+    if (!supabaseConfigured) {
+      showNotice("إعدادات Supabase غير مكتملة؛ تعذر التحقق من صلاحية الإدارة.");
+      return;
+    }
+    setAdminLoginBusy(true);
+    try {
+      await signInWithEmail({ email: adminEmail.trim(), password: adminPassword });
+      const profile = await fetchMyProfile();
+      if (!profile || !["admin", "deputy_admin"].includes(profile.role)) {
+        signOutLocal();
+        setServerAdminVerified(false);
+        showNotice("هذا الحساب لا يملك صلاحية إدارة معتمدة على الخادم.");
+        return;
+      }
+      setServerAdminVerified(true);
+      setRole(USER_ROLES.ADMIN);
+      setActiveTab("dashboard");
+      setAdminPassword("");
+      setPaymentAccounts(await fetchPaymentAccounts());
+      showNotice("تم التحقق من صلاحية الإدارة من قاعدة البيانات.");
+    } catch (error) {
+      signOutLocal();
+      setServerAdminVerified(false);
+      showNotice(`تعذر تسجيل دخول الإدارة: ${error.message}`);
+    } finally {
+      setAdminLoginBusy(false);
+    }
+  }
+
+  async function saveReceivingAccount(event) {
+    event.preventDefault();
+    if (!serverAdminVerified) {
+      showNotice("يلزم تسجيل دخول إداري موثّق قبل إضافة حساب استقبال.");
+      return;
+    }
+    const account = {
+      ...paymentAccountDraft,
+      bankName: paymentAccountDraft.bankName.trim(),
+      accountHolder: paymentAccountDraft.accountHolder.trim(),
+      accountNumber: paymentAccountDraft.accountNumber.replace(/\\s+/g, ""),
+    };
+    if (!account.bankName || !account.accountHolder || !/^\\d{4,64}$/.test(account.accountNumber)) {
+      showNotice("أدخل اسم البنك واسم صاحب الحساب ورقم حساب صحيحاً.");
+      return;
+    }
+    setPaymentAccountBusy(true);
+    try {
+      await addPaymentAccount(account);
+      setPaymentAccounts(await fetchPaymentAccounts());
+      setPaymentAccountDraft((current) => ({ ...current, accountNumber: "" }));
+      showNotice("تمت إضافة حساب الاستقبال في قاعدة البيانات. راجع حالته قبل إتاحته للعملاء.");
+    } catch (error) {
+      showNotice(`تعذرت إضافة الحساب: ${error.message}`);
+    } finally {
+      setPaymentAccountBusy(false);
+    }
+  }
+
+  async function toggleReceivingAccount(account) {
+    if (!serverAdminVerified) return;
+    setPaymentAccountBusy(true);
+    try {
+      await setPaymentAccountActive(account.id, !account.is_active);
+      setPaymentAccounts(await fetchPaymentAccounts());
+      showNotice(account.is_active ? "تم إيقاف الحساب." : "تم تفعيل الحساب.");
+    } catch (error) {
+      showNotice(`تعذر تحديث الحساب: ${error.message}`);
+    } finally {
+      setPaymentAccountBusy(false);
+    }
+  }
+
+  function adminSignOut() {
+    signOutLocal();
+    setServerAdminVerified(false);
+    setRole(USER_ROLES.CUSTOMER);
+    setActiveTab("home");
+    setPaymentAccounts([]);
+    showNotice("تم تسجيل الخروج من الإدارة.");
   }
 
   function switchRole(nextRole) {
@@ -720,6 +819,7 @@ function App() {
     ["dashboard", "لوحة التحكم"],
     ["manage", "إدارة الطلبات"],
     ["finance", "العمولات والتحصيل"],
+    ["payment-accounts", "حسابات استقبال المدفوعات"],
     ["providers", "مقدمو الخدمات"],
     ["provider-applications", "طلبات الانضمام"],
     ["bus-trips", "إدارة رحلات البصات"],
@@ -1421,7 +1521,7 @@ textarea {
             </button>
             <button
               className={role === USER_ROLES.ADMIN ? "selected" : ""}
-              onClick={() => switchRole(USER_ROLES.ADMIN)}
+              onClick={() => { setRole(USER_ROLES.CUSTOMER); setActiveTab("admin-login"); setNotice(""); }}
             >
               دخول الإدارة
             </button>
@@ -1451,7 +1551,7 @@ textarea {
           </div>
         )}
 
-        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
+        {role === USER_ROLES.CUSTOMER && activeTab === "admin-login" && (\n          <section className="panel">\n            <div className="section-head"><h2>دخول الإدارة الآمن</h2><p className="muted">يتم التحقق من الدور من ملف المستخدم في Supabase؛ لا يكفي اختيار وضع الإدارة من الواجهة.</p></div>\n            <form onSubmit={submitAdminLogin}>\n              <div className="field"><label>البريد الإلكتروني الإداري</label><input type="email" autoComplete="username" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} required /></div>\n              <div className="field"><label>كلمة المرور</label><input type="password" autoComplete="current-password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required /></div>\n              <div className="actions"><button className="btn goldbtn" type="submit" disabled={adminLoginBusy}>{adminLoginBusy ? "جارٍ التحقق..." : "تسجيل دخول الإدارة"}</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>\n            </form>\n            <div className="warning">تتطلب هذه الشاشة تطبيق ترحيلات قاعدة البيانات وضبط إعدادات Supabase. الحسابات ذات دور customer أو provider لا يمكنها الدخول إلى الإدارة.</div>\n          </section>\n        )}\n\n        {role === USER_ROLES.ADMIN && activeTab === "payment-accounts" && serverAdminVerified && (\n          <>\n            <div className="section-head"><h2>حسابات استقبال مدفوعات إنجاز</h2><p className="muted">إدارة الحسابات تتم عبر جلسة موثقة وصلاحية إدارية يتحقق منها الخادم.</p></div>\n            <form className="panel" onSubmit={saveReceivingAccount}>\n              <h3>إضافة حساب استقبال</h3>\n              <div className="two">\n                <div className="field"><label>اسم البنك</label><input value={paymentAccountDraft.bankName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, bankName: e.target.value }))} required /></div>\n                <div className="field"><label>اسم صاحب الحساب</label><input value={paymentAccountDraft.accountHolder} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountHolder: e.target.value }))} required /></div>\n                <div className="field"><label>رقم الحساب</label><input inputMode="numeric" autoComplete="off" value={paymentAccountDraft.accountNumber} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountNumber: e.target.value }))} placeholder="أدخل رقم الحساب عند الإضافة" required /></div>\n                <div className="field"><label>الفرع (اختياري)</label><input value={paymentAccountDraft.branchName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, branchName: e.target.value }))} /></div>\n              </div>\n              <div className="warning">لا تحفظ رقم الحساب في ملفات التطبيق أو المستودع. سيُرسل مباشرة إلى قاعدة البيانات بعد تطبيق الترحيل. لا تفعّل الحساب إلا بعد التأكد من بياناته.</div>\n              <div className="actions"><button className="btn goldbtn" type="submit" disabled={paymentAccountBusy}>{paymentAccountBusy ? "جارٍ الحفظ..." : "حفظ الحساب في قاعدة البيانات"}</button><button className="btn light" type="button" onClick={adminSignOut}>تسجيل خروج الإدارة</button></div>\n            </form>\n            <div className="panel"><h3>الحسابات المسجلة ({paymentAccounts.length})</h3>\n              {!paymentAccounts.length && <div className="empty">لا توجد حسابات مسجلة. تأكد من تطبيق ترحيل حسابات الدفع أولاً.</div>}\n              {paymentAccounts.map((account) => (\n                <article className="record" key={account.id}>\n                  <h3>{account.bank_name} · {account.account_holder}</h3>\n                  <p>رقم الحساب: {account.account_number}</p><p>الفرع: {account.branch_name || "غير محدد"} · العملة: {account.currency || "SDG"}</p>\n                  <p>الحالة: <span className="tag">{account.is_active ? "نشط" : "موقوف"}</span></p>\n                  <button className="btn light" type="button" disabled={paymentAccountBusy} onClick={() => toggleReceivingAccount(account)}>{account.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}</button>\n                </article>\n              ))}\n            </div>\n          </>\n        )}\n\n        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
           <>
             <div className="section-head">
               <h2>النقل والسفريات البرية</h2>
