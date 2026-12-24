@@ -1,0 +1,156 @@
+name: Build ENGAZ Signed Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Validate signing secrets
+        env:
+          ENGAZ_KEYSTORE_BASE64: ${{ secrets.ENGAZ_KEYSTORE_BASE64 }}
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+        run: |
+          test -n "$ENGAZ_KEYSTORE_BASE64" || (echo "Missing ENGAZ_KEYSTORE_BASE64" && exit 1)
+          test -n "$ENGAZ_KEY_ALIAS" || (echo "Missing ENGAZ_KEY_ALIAS" && exit 1)
+          test -n "$ENGAZ_KEYSTORE_PASSWORD" || (echo "Missing ENGAZ_KEYSTORE_PASSWORD" && exit 1)
+          test -n "$ENGAZ_KEY_PASSWORD" || (echo "Missing ENGAZ_KEY_PASSWORD" && exit 1)
+
+      - name: Install dependencies and build web app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Android platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure Android release signing
+        env:
+          ENGAZ_KEYSTORE_BASE64: ${{ secrets.ENGAZ_KEYSTORE_BASE64 }}
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+          ENGAZ_KEYSTORE_PATH: ${{ runner.temp }}/engaz-release.keystore
+        shell: bash
+        run: |
+          printf '%s' "$ENGAZ_KEYSTORE_BASE64" | base64 --decode > "$ENGAZ_KEYSTORE_PATH"
+          test -s "$ENGAZ_KEYSTORE_PATH"
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+
+          groovy = Path("android/app/build.gradle")
+          kotlin = Path("android/app/build.gradle.kts")
+          if groovy.exists():
+              path, dsl = groovy, "groovy"
+          elif kotlin.exists():
+              path, dsl = kotlin, "kotlin"
+          else:
+              raise SystemExit("Android app Gradle file was not generated.")
+
+          source = path.read_text()
+          if dsl == "groovy":
+              if "signingConfigs {" not in source:
+                  marker = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+                  if not marker:
+                      raise SystemExit("Could not locate Groovy buildTypes block.")
+                  signing = '''    signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ENGAZ_KEYSTORE_PATH"))
+                      storePassword System.getenv("ENGAZ_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ENGAZ_KEY_ALIAS")
+                      keyPassword System.getenv("ENGAZ_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+                  source = source[:marker.start()] + signing + source[marker.start():]
+              build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+              release = re.search(r"(?m)^(\s*)release\s*\{", source, build_types.end() if build_types else 0)
+              if not release:
+                  raise SystemExit("Could not locate Groovy release build type.")
+              body_start = release.end()
+              tail = source[body_start:]
+              if not re.match(r"\s*signingConfig\s+signingConfigs\.release", tail):
+                  source = source[:body_start] + "\n" + release.group(1) + "    signingConfig signingConfigs.release" + source[body_start:]
+          else:
+              if 'create("release")' not in source and 'create("release") {' not in source:
+                  marker = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+                  if not marker:
+                      raise SystemExit("Could not locate Kotlin DSL buildTypes block.")
+                  signing = '''    signingConfigs {
+                  create("release") {
+                      storeFile = file(System.getenv("ENGAZ_KEYSTORE_PATH"))
+                      storePassword = System.getenv("ENGAZ_KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("ENGAZ_KEY_ALIAS")
+                      keyPassword = System.getenv("ENGAZ_KEY_PASSWORD")
+                  }
+              }
+
+          '''
+                  source = source[:marker.start()] + signing + source[marker.start():]
+              build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+              release = re.search(r'(?m)^(\s*)getByName\("release"\)\s*\{', source, build_types.end() if build_types else 0)
+              if not release:
+                  raise SystemExit("Could not locate Kotlin DSL getByName(\"release\") block.")
+              body_start = release.end()
+              tail = source[body_start:]
+              if not re.match(r"\s*signingConfig\s*=\s*signingConfigs\.getByName\(\"release\"\)", tail):
+                  source = source[:body_start] + "\n" + release.group(1) + '    signingConfig = signingConfigs.getByName("release")' + source[body_start:]
+
+          path.write_text(source)
+          print(f"Configured release signing in {path} ({dsl}).")
+          PY
+
+      - name: Build signed APK and AAB
+        env:
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+          ENGAZ_KEYSTORE_PATH: ${{ runner.temp }}/engaz-release.keystore
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Verify signed outputs
+        run: |
+          test -s android/app/build/outputs/apk/release/app-release.apk
+          test -s android/app/build/outputs/bundle/release/app-release.aab
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose android/app/build/outputs/apk/release/app-release.apk
+
+      - name: Upload signed release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ENGAZ-Signed-Release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
