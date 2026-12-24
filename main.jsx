@@ -291,8 +291,13 @@ function App() {
       setRole(USER_ROLES.ADMIN);
       setActiveTab("dashboard");
       setAdminPassword("");
-      setPaymentAccounts(await fetchPaymentAccounts());
-      showNotice("تم التحقق من صلاحية الإدارة من قاعدة البيانات.");
+      try {
+        setPaymentAccounts(await fetchPaymentAccounts());
+        showNotice("تم التحقق من صلاحية الإدارة من قاعدة البيانات وتحميل حسابات الاستقبال.");
+      } catch (accountError) {
+        setPaymentAccounts([]);
+        showNotice(`تم التحقق من صلاحية الإدارة، لكن تعذر تحميل حسابات الاستقبال: ${accountError.message}. تحقق من تطبيق ترحيل الدفع.`);
+      }
     } catch (error) {
       signOutLocal();
       setServerAdminVerified(false);
