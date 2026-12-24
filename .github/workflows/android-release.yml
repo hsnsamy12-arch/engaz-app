@@ -75,7 +75,7 @@ jobs:
           source = path.read_text()
           if dsl == "groovy":
               if "signingConfigs {" not in source:
-                  marker = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
+                  marker = re.search(r"(?m)^\s*buildTypes\s*\{", source)
                   if not marker:
                       raise SystemExit("Could not locate Groovy buildTypes block.")
                   signing = '''    signingConfigs {
@@ -89,17 +89,17 @@ jobs:
 
           '''
                   source = source[:marker.start()] + signing + source[marker.start():]
-              build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
-              release = re.search(r"(?m)^(\\s*)release\\s*\\{", source, build_types.end() if build_types else 0)
+              build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+              release = re.search(r"(?m)^(\s*)release\s*\{", source, build_types.end() if build_types else 0)
               if not release:
                   raise SystemExit("Could not locate Groovy release build type.")
               body_start = release.end()
               tail = source[body_start:]
-              if not re.match(r"\\s*signingConfig\\s+signingConfigs\\.release", tail):
-                  source = source[:body_start] + "\\n" + release.group(1) + "    signingConfig signingConfigs.release" + source[body_start:]
+              if not re.match(r"\s*signingConfig\s+signingConfigs\.release", tail):
+                  source = source[:body_start] + "\n" + release.group(1) + "    signingConfig signingConfigs.release" + source[body_start:]
           else:
               if 'create("release")' not in source and 'create("release") {' not in source:
-                  marker = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
+                  marker = re.search(r"(?m)^\s*buildTypes\s*\{", source)
                   if not marker:
                       raise SystemExit("Could not locate Kotlin DSL buildTypes block.")
                   signing = '''    signingConfigs {
@@ -113,14 +113,14 @@ jobs:
 
           '''
                   source = source[:marker.start()] + signing + source[marker.start():]
-              build_types = re.search(r"(?m)^\\s*buildTypes\\s*\\{", source)
-              release = re.search(r'(?m)^(\\s*)getByName\\("release"\\)\\s*\\{', source, build_types.end() if build_types else 0)
+              build_types = re.search(r"(?m)^\s*buildTypes\s*\{", source)
+              release = re.search(r'(?m)^(\s*)getByName\("release"\)\s*\{', source, build_types.end() if build_types else 0)
               if not release:
                   raise SystemExit("Could not locate Kotlin DSL getByName(\"release\") block.")
               body_start = release.end()
               tail = source[body_start:]
-              if not re.match(r"\\s*signingConfig\\s*=\\s*signingConfigs\\.getByName\\(\"release\"\\)", tail):
-                  source = source[:body_start] + "\\n" + release.group(1) + '    signingConfig = signingConfigs.getByName("release")' + source[body_start:]
+              if not re.match(r"\s*signingConfig\s*=\s*signingConfigs\.getByName\(\"release\"\)", tail):
+                  source = source[:body_start] + "\n" + release.group(1) + '    signingConfig = signingConfigs.getByName("release")' + source[body_start:]
 
           path.write_text(source)
           print(f"Configured release signing in {path} ({dsl}).")
