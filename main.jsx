@@ -165,6 +165,7 @@ function App() {
   const [form, setForm] = useState(initialForm);
   const [search, setSearch] = useState("");
   const [providerLocationSearch, setProviderLocationSearch] = useState("");
+  const [busBooking, setBusBooking] = useState({ departure: "الدامر", destination: "شندي", company: "الأرسنال", travelDate: "", passengers: "1" });
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -703,6 +704,7 @@ function App() {
   const customerNav = [
     ["home", "الرئيسية"],
     ["services", "الخدمات"],
+    ["bus-travel", "النقل والسفريات"],
     ["opportunities", "فرص العمل"],
     ["skills", "المهارات والإبداع"],
     ["learning", "التدريب والتعلم"],
@@ -1443,6 +1445,78 @@ textarea {
           <div className="notice" role="status">
             {notice}
           </div>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
+          <>
+            <div className="section-head">
+              <h2>النقل والسفريات البرية</h2>
+              <p className="muted">اختر مدينة الانطلاق والوجهة وشركة النقل لإرسال طلب حجز أولي.</p>
+            </div>
+            <div className="panel">
+              <div className="two">
+                <div className="field">
+                  <label>مدينة الانطلاق</label>
+                  <select value={busBooking.departure} onChange={(e) => setBusBooking((v) => ({ ...v, departure: e.target.value }))}>
+                    <option value="الدامر">الدامر</option>
+                    <option value="عطبرة">عطبرة</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label>الوجهة</label>
+                  <select value={busBooking.destination} onChange={(e) => setBusBooking((v) => ({ ...v, destination: e.target.value }))}>
+                    {["شندي", "كسلا", "مدني", "القضارف", "الخرطوم", "بورتسودان"].map((city) => <option key={city} value={city}>{city}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>شركة النقل</label>
+                  <select value={busBooking.company} onChange={(e) => setBusBooking((v) => ({ ...v, company: e.target.value }))}>
+                    {["الأرسنال", "حدباي", "وطنية", "التوكل", "شركة أخرى"].map((company) => <option key={company} value={company}>{company}</option>)}
+                  </select>
+                </div>
+                <div className="field">
+                  <label>تاريخ السفر المطلوب</label>
+                  <input type="date" value={busBooking.travelDate} onChange={(e) => setBusBooking((v) => ({ ...v, travelDate: e.target.value }))} />
+                </div>
+                <div className="field">
+                  <label>عدد المسافرين</label>
+                  <input type="number" min="1" max="10" value={busBooking.passengers} onChange={(e) => setBusBooking((v) => ({ ...v, passengers: e.target.value }))} />
+                </div>
+              </div>
+              <div className="warning">
+                الأسعار ومواعيد الرحلات وتوفر المقاعد تُعرض بعد تأكيدها من مكتب الشركة. إرسال الطلب لا يعني إصدار تذكرة أو تأكيد مقعد.
+              </div>
+              <div className="actions">
+                <button className="btn goldbtn" type="button" onClick={() => {
+                  const details = [
+                    "طلب حجز سفر بري",
+                    "الشركة: " + busBooking.company,
+                    "المسار: " + busBooking.departure + " إلى " + busBooking.destination,
+                    "تاريخ السفر: " + (busBooking.travelDate || "يرجى التنسيق"),
+                    "عدد المسافرين: " + busBooking.passengers,
+                    "يرجى تأكيد السعر والموعد وتوفر المقاعد قبل اعتماد الحجز."
+                  ].join("\n");
+                  setForm((current) => ({ ...current, service: "السفر البري", location: busBooking.departure, details }));
+                  setActiveTab("request");
+                  setNotice("أكمل اسمك ورقم هاتفك لإرسال طلب الحجز ومتابعته.");
+                }}>متابعة طلب الحجز</button>
+              </div>
+            </div>
+            <div className="section-head" style={{ marginTop: 24 }}>
+              <h2>شركات النقل في الدليل</h2>
+              <p className="muted">الشركات المدرجة مبدئياً، وتفاصيل المكاتب والأرقام والأسعار تخضع للتحقق قبل النشر.</p>
+            </div>
+            <div className="grid">
+              {["الأرسنال", "حدباي", "وطنية", "التوكل"].map((company) => (
+                <article className="provider" key={company}>
+                  <h3>{company}</h3>
+                  <p>نقطة الانطلاق المطلوبة: الدامر أو عطبرة.</p>
+                  <p>الوجهات المضافة: شندي، كسلا، مدني، القضارف.</p>
+                  <button className="btn light" type="button" onClick={() => setBusBooking((v) => ({ ...v, company }))}>اختيار الشركة</button>
+                </article>
+              ))}
+            </div>
+          </>
         )}
 
         {role === USER_ROLES.CUSTOMER && activeTab === "provider-register" && (
