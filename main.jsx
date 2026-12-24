@@ -312,9 +312,9 @@ function App() {
       ...paymentAccountDraft,
       bankName: paymentAccountDraft.bankName.trim(),
       accountHolder: paymentAccountDraft.accountHolder.trim(),
-      accountNumber: paymentAccountDraft.accountNumber.replace(/\\s+/g, ""),
+      accountNumber: paymentAccountDraft.accountNumber.replace(/\s+/g, ""),
     };
-    if (!account.bankName || !account.accountHolder || !/^\\d{4,64}$/.test(account.accountNumber)) {
+    if (!account.bankName || !account.accountHolder || !/^[0-9]{4,64}$/.test(account.accountNumber)) {
       showNotice("أدخل اسم البنك واسم صاحب الحساب ورقم حساب صحيحاً.");
       return;
     }
