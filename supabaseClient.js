@@ -145,3 +145,48 @@ export async function reviewBusTrip(tripId, decision) {
     body: { p_trip_id: tripId, p_decision: decision },
   });
 }
+
+export async function submitBusBookingRequest(booking) {
+  const token = await getValidAccessToken();
+  if (!booking.tripId) throw new Error("اختر رحلة معتمدة أولاً.");
+  const passengers = Number(booking.passengers || 1);
+  if (!Number.isInteger(passengers) || passengers < 1 || passengers > 8) {
+    throw new Error("عدد المسافرين يجب أن يكون من 1 إلى 8.");
+  }
+  return api("/rest/v1/engaz_bus_booking_requests", {
+    method: "POST",
+    token,
+    prefer: "return=representation",
+    body: {
+      trip_id: booking.tripId,
+      customer_name: booking.customerName,
+      contact_phone: booking.phone,
+      passengers,
+      customer_note: booking.note || null,
+    },
+  });
+}
+
+export async function fetchMyBusBookingRequests() {
+  const token = await getValidAccessToken();
+  const data = await api("/rest/v1/engaz_bus_booking_requests?select=id,trip_id,customer_name,contact_phone,passengers,customer_note,status,created_at&order=created_at.desc", { token });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function fetchPendingBusBookingRequests() {
+  const token = await getValidAccessToken();
+  const data = await api("/rest/v1/engaz_bus_booking_requests?select=*&status=eq.pending&order=created_at.asc", { token });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function reviewBusBookingRequest(bookingId, decision) {
+  if (!["contacted", "confirmed", "rejected"].includes(decision)) {
+    throw new Error("قرار مراجعة طلب الحجز غير صالح.");
+  }
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_review_bus_booking", {
+    method: "POST",
+    token,
+    body: { p_booking_id: bookingId, p_decision: decision },
+  });
+}
