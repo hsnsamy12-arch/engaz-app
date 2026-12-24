@@ -62,6 +62,15 @@ for select
 to anon, authenticated
 using (approval_status = 'approved');
 
+-- Only authenticated administrators and deputies may inspect pending/rejected
+-- applications. Applicant ownership policies remain separate.
+drop policy if exists provider_profiles_admin_read on public.provider_profiles;
+create policy provider_profiles_admin_read
+on public.provider_profiles
+for select
+to authenticated
+using ((select public.current_user_role()) in ('admin', 'deputy_admin'));
+
 -- Approval is performed only through a SECURITY DEFINER RPC. Do not grant
 -- direct approval_status updates to authenticated users: the existing owner
 -- update policy must never let an applicant approve their own record.
