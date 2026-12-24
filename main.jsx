@@ -743,6 +743,41 @@ button {
 
 .gold { color: var(--gold-light); }
 
+.founder-hero {
+  display: grid;
+  grid-template-columns: minmax(180px, 280px) 1fr;
+  align-items: center;
+  gap: 24px;
+  margin: 8px 0 24px;
+  padding: 22px;
+  border: 1px solid #d6ad55;
+  border-radius: 22px;
+  background: linear-gradient(135deg, #091a30, #102747 62%, #1b4265);
+  color: #fff;
+  box-shadow: 0 16px 36px rgba(9,26,48,.16);
+}
+.founder-portrait {
+  display: block;
+  width: 100%;
+  max-height: 330px;
+  object-fit: cover;
+  object-position: center 28%;
+  border: 3px solid #d6ad55;
+  border-radius: 18px;
+  background: #fff;
+}
+.founder-copy { text-align: right; }
+.founder-kicker { color: #f4dca1; font-weight: 800; }
+.founder-copy h2 { margin: 10px 0 4px; color: #fff; font-size: clamp(22px, 4vw, 34px); }
+.founder-role { color: #f4dca1; font-weight: 800; }
+.founder-copy p { line-height: 1.9; }
+.founder-motto { margin-top: 10px; font-weight: 700; }
+@media (max-width: 620px) {
+  .founder-hero { grid-template-columns: 1fr; gap: 15px; padding: 15px; }
+  .founder-portrait { max-height: 390px; width: min(100%, 340px); margin: auto; }
+  .founder-copy { text-align: center; }
+}
+
 .hero {
   padding: 40px 0 32px;
   max-width: 760px;
@@ -1327,6 +1362,22 @@ textarea {
 
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
           <>
+            <section className="founder-hero" aria-label="مؤسس منصة إنجاز">
+              <img
+                className="founder-portrait"
+                src="./assets/engaz-founder-photo.jpg"
+                alt="سامي حسن العوض الفحل، مؤسس منصة إنجاز"
+                loading="eager"
+              />
+              <div className="founder-copy">
+                <span className="founder-kicker">قيادة برؤية سودانية</span>
+                <h2>سامي حسن العوض الفحل</h2>
+                <p className="founder-role">مؤسس منصة إنجاز | ENGAZ</p>
+                <p>من السودان إلى العالم 🌍</p>
+                <p className="founder-motto">معاً نبني فرصاً أوسع لمستقبل أفضل.</p>
+              </div>
+            </section>
+
             <section className="panel welcome-panel">
               <span className="welcome-label">الإيجابية شعارنا</span>
               <h2>مرحباً بك في إنجاز</h2>
