@@ -66,7 +66,7 @@ jobs:
               raise SystemExit("Expected Android Gradle Groovy build file was not generated.")
           s = p.read_text()
           if "signingConfigs {" not in s:
-              marker = re.search(r"(?m)^\\s*buildTypes\\s*\\{", s)
+              marker = re.search(r"(?m)^\s*buildTypes\s*\\{", s)
               if not marker:
                   raise SystemExit("Could not locate Android buildTypes block.")
               block = """    signingConfigs {
@@ -80,11 +80,11 @@ jobs:
 
           """
               s = s[:marker.start()] + block + s[marker.start():]
-          match = re.search(r"(?m)^(\\s*)release\\s*\\{", s)
+          match = re.search(r"(?m)^(\s*)release\s*\\{", s)
           if not match:
               raise SystemExit("Could not locate release build type.")
           pos = match.end()
-          s = s[:pos] + '\\n' + match.group(1) + '    signingConfig signingConfigs.release' + s[pos:]
+          s = s[:pos] + '\n' + match.group(1) + '    signingConfig signingConfigs.release' + s[pos:]
           p.write_text(s)
           PY
         shell: bash
