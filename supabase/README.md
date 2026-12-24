@@ -51,3 +51,10 @@ and loading/reviewing pending trips. The current bus UI still uses device-local 
 until the owner approves the database migration and a real authenticated admin/provider
 workflow is implemented and tested. Do not apply this migration before reviewing the
 existing base migration and the live Supabase policies.
+
+The same bus migration also creates private customer booking-request records.
+Customers can submit a request only for an approved trip and can read only their own
+requests; admins/deputy admins can review pending requests through a protected RPC.
+The states `contacted` and `confirmed` are administrative follow-up states only:
+`confirmed` must be used only after the operator confirms availability. The schema
+does not issue tickets, reserve seats, process payments, or guarantee a booking.
