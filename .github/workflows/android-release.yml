@@ -54,6 +54,7 @@ jobs:
           ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
           ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
           ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+          ENGAZ_KEYSTORE_PATH: ${{ runner.temp }}/engaz-release.keystore
         run: |
           echo "$ENGAZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/engaz-release.keystore"
           test -s "$RUNNER_TEMP/engaz-release.keystore"
@@ -97,6 +98,7 @@ jobs:
           ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
           ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
           ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+          ENGAZ_KEYSTORE_PATH: ${{ runner.temp }}/engaz-release.keystore
         run: |
           cd android
           chmod +x gradlew
