@@ -108,7 +108,7 @@ export async function fetchApprovedProviders() {
 export async function fetchProviderApplicationsForReview() {
   const token = await getValidAccessToken();
   const data = await api(
-    "/rest/v1/provider_profiles?select=id,user_id,business_name,description,service_title,location,public_phone,approval_status,profiles(full_name,phone)&approval_status=eq.pending&order=id.asc",
+    "/rest/v1/provider_profiles?select=id,business_name,description,service_title,location,public_phone,profiles(full_name,phone)&approval_status=eq.pending&order=id.asc",
     { token }
   );
   return Array.isArray(data) ? data : [];
