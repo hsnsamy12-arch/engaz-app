@@ -166,6 +166,8 @@ function App() {
   const [search, setSearch] = useState("");
   const [providerLocationSearch, setProviderLocationSearch] = useState("");
   const [busBooking, setBusBooking] = useState({ departure: "الدامر", destination: "شندي", company: "الأرسنال", travelDate: "", passengers: "1" });
+  const [busTrips, setBusTrips] = useState(() => readStorage("engaz_bus_trips_v1", []));
+  const [busTripDraft, setBusTripDraft] = useState({ company: "الأرسنال", departure: "الدامر", destination: "شندي", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -180,10 +182,11 @@ function App() {
       localStorage.setItem(COMMISSION_KEY, JSON.stringify(commissions));
       localStorage.setItem(PROVIDERS_KEY, JSON.stringify(providers));
       localStorage.setItem(PROVIDER_APPLICATIONS_KEY, JSON.stringify(providerApplications));
+      localStorage.setItem("engaz_bus_trips_v1", JSON.stringify(busTrips));
     } catch {
       setNotice("تعذر حفظ البيانات على هذا الجهاز.");
     }
-  }, [requests, commissions, providers, providerApplications]);
+  }, [requests, commissions, providers, providerApplications, busTrips]);
 
   useEffect(() => {
     if (!supabaseConfigured) return;
@@ -719,6 +722,7 @@ function App() {
     ["finance", "العمولات والتحصيل"],
     ["providers", "مقدمو الخدمات"],
     ["provider-applications", "طلبات الانضمام"],
+    ["bus-trips", "إدارة رحلات البصات"],
   ];
 
   const providerNav = [
@@ -1516,6 +1520,25 @@ textarea {
                 </article>
               ))}
             </div>
+            <div className="panel" style={{ marginTop: 20 }}>
+              <h3>الرحلات التي اعتمدتها الإدارة</h3>
+              <p className="muted">لا تظهر هنا إلا الرحلات التي تمت مراجعتها واعتمادها. توافر المقاعد يظل رهناً بتأكيد المكتب.</p>
+              {busTrips.filter((trip) => trip.status === "approved").map((trip) => (
+                <article className="record" key={trip.id}>
+                  <h3>{trip.company} · {trip.departure} إلى {trip.destination}</h3>
+                  <p>التاريخ: {trip.travelDate || "يحدد مع المكتب"} · الزمن: {trip.departureTime || "يحدد مع المكتب"}</p>
+                  <p>السعر المعلن: {trip.price ? money(trip.price) : "يرجى الاستفسار"} · المقاعد المعلنة: {trip.seats || "تؤكد من المكتب"}</p>
+                  <p>الحجز والتواصل: {trip.contact || "عبر طلب الحجز في إنجاز"}</p>
+                  <button className="btn goldbtn" type="button" onClick={() => {
+                    setBusBooking((v) => ({ ...v, departure: trip.departure, destination: trip.destination, company: trip.company, travelDate: trip.travelDate || v.travelDate }));
+                    setForm((current) => ({ ...current, service: "السفر البري", location: trip.departure, details: ["طلب حجز رحلة منشورة", "الشركة: " + trip.company, "المسار: " + trip.departure + " إلى " + trip.destination, "التاريخ: " + (trip.travelDate || "يرجى التنسيق"), "السعر المنشور: " + (trip.price ? money(trip.price) : "غير معلن"), "يرجى تأكيد السعر والموعد وتوفر المقاعد قبل اعتماد الحجز."].join(String.fromCharCode(10)) }));
+                    setActiveTab("request");
+                    setNotice("أكمل بياناتك لإرسال طلب الحجز. الطلب لا يصدر تذكرة تلقائياً.");
+                  }}>اطلب حجز هذه الرحلة</button>
+                </article>
+              ))}
+              {!busTrips.some((trip) => trip.status === "approved") && <div className="empty">لا توجد رحلات منشورة ومعتمدة حالياً. ستظهر الرحلات بعد مراجعة الإدارة.</div>}
+            </div>
           </>
         )}
 
@@ -1943,6 +1966,52 @@ textarea {
                 إنجاز منصة خدمات خاصة تربط العملاء بمقدمي الخدمات. لسنا جهة حكومية،
                 ولا نصدر التأشيرات أو الوثائق الرسمية أو وثائق التأمين؛ وتصدر هذه المستندات من الجهات المختصة وحدها.
               </p>
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "bus-trips" && (
+          <>
+            <div className="section-head">
+              <h2>إدارة رحلات البصات</h2>
+              <p className="muted">أضف بيانات الرحلة للمراجعة، ثم اعتمدها لتظهر للعملاء. هذه النسخة تحفظ البيانات محلياً على هذا الجهاز فقط.</p>
+            </div>
+            <form className="panel" onSubmit={(event) => {
+              event.preventDefault();
+              const trip = { ...busTripDraft, id: "BUS-" + Date.now().toString(36).toUpperCase(), status: "pending", createdAt: new Date().toISOString() };
+              setBusTrips((items) => [trip, ...items]);
+              setBusTripDraft({ company: "الأرسنال", departure: "الدامر", destination: "شندي", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
+              setNotice("تم حفظ الرحلة بحالة قيد المراجعة. اعتمدها بعد التحقق من بيانات الشركة.");
+            }}>
+              <div className="two">
+                <div className="field"><label>شركة النقل</label><select value={busTripDraft.company} onChange={(e) => setBusTripDraft((v) => ({ ...v, company: e.target.value }))}>{["الأرسنال", "حدباي", "وطنية", "التوكل", "شركة أخرى"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>مدينة الانطلاق</label><select value={busTripDraft.departure} onChange={(e) => setBusTripDraft((v) => ({ ...v, departure: e.target.value }))}>{["الدامر", "عطبرة"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>الوجهة</label><select value={busTripDraft.destination} onChange={(e) => setBusTripDraft((v) => ({ ...v, destination: v.target.value }))}>{["شندي", "كسلا", "مدني", "القضارف", "الخرطوم", "بورتسودان", "دنقلا", "مروي", "وجهة أخرى"].map((name) => <option key={name}>{name}</option>)}</select></div>
+                <div className="field"><label>تاريخ الرحلة</label><input type="date" value={busTripDraft.travelDate} onChange={(e) => setBusTripDraft((v) => ({ ...v, travelDate: e.target.value }))} /></div>
+                <div className="field"><label>زمن التحرك</label><input type="time" value={busTripDraft.departureTime} onChange={(e) => setBusTripDraft((v) => ({ ...v, departureTime: e.target.value }))} /></div>
+                <div className="field"><label>سعر التذكرة بالجنيه (اختياري)</label><input type="number" min="0" value={busTripDraft.price} onChange={(e) => setBusTripDraft((v) => ({ ...v, price: e.target.value }))} /></div>
+                <div className="field"><label>رقم المكتب (اختياري)</label><input type="tel" value={busTripDraft.contact} onChange={(e) => setBusTripDraft((v) => ({ ...v, contact: e.target.value }))} /></div>
+                <div className="field"><label>عدد المقاعد المعلن (اختياري)</label><input type="number" min="0" value={busTripDraft.seats} onChange={(e) => setBusTripDraft((v) => ({ ...v, seats: e.target.value }))} /></div>
+              </div>
+              <div className="warning">لا تدخل سعراً أو رقماً أو مقاعد إلا بعد تأكيدها من مكتب الشركة. اعتماد الرحلة ينشر البيانات في واجهة العملاء على هذا الجهاز فقط؛ لا يوجد حتى الآن تزامن مركزي بين الأجهزة.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit">حفظ الرحلة للمراجعة</button></div>
+            </form>
+            <div className="panel">
+              <h3>سجل الرحلات ({busTrips.length})</h3>
+              {busTrips.map((trip) => (
+                <article className="record" key={trip.id}>
+                  <h3>{trip.company} · {trip.departure} إلى {trip.destination}</h3>
+                  <p>التاريخ: {trip.travelDate || "غير محدد"} · الزمن: {trip.departureTime || "غير محدد"}</p>
+                  <p>السعر: {trip.price ? money(trip.price) : "غير معلن"} · المكتب: {trip.contact || "غير مسجل"} · المقاعد: {trip.seats || "غير معلنة"}</p>
+                  <p>الحالة: <span className="tag">{trip.status === "approved" ? "معتمدة ومنشورة" : trip.status === "rejected" ? "مرفوضة" : "قيد المراجعة"}</span></p>
+                  <div className="actions">
+                    {trip.status !== "approved" && <button className="btn goldbtn" type="button" onClick={() => { setBusTrips((items) => items.map((item) => item.id === trip.id ? { ...item, status: "approved" } : item)); setNotice("تم اعتماد الرحلة محلياً ونشرها في واجهة العميل على هذا الجهاز."); }}>اعتماد ونشر</button>}
+                    {trip.status !== "rejected" && <button className="btn light" type="button" onClick={() => setBusTrips((items) => items.map((item) => item.id === trip.id ? { ...item, status: "rejected" } : item))}>رفض</button>}
+                    <button className="btn light" type="button" onClick={() => setBusTrips((items) => items.filter((item) => item.id !== trip.id))}>حذف من السجل المحلي</button>
+                  </div>
+                </article>
+              ))}
+              {!busTrips.length && <div className="empty">لم تتم إضافة رحلات بعد.</div>}
             </div>
           </>
         )}
