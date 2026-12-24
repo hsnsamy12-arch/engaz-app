@@ -1,7 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders, fetchMyProfile, fetchPaymentAccounts, addPaymentAccount, setPaymentAccountActive, signOutLocal } from "./supabaseClient.js";
+import { supabaseConfigured, signUpWithEmail, signInWithEmail, submitProviderApplication as saveProviderApplication, fetchApprovedProviders, fetchProviderApplicationsForReview, reviewProviderApplicationOnServer, fetchMyProfile, fetchPaymentAccounts, addPaymentAccount, setPaymentAccountActive, signOutLocal } from "./supabaseClient.js";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -159,6 +159,7 @@ function App() {
   const [providerAuthPassword, setProviderAuthPassword] = useState("");
   const [providerAuthBusy, setProviderAuthBusy] = useState(false);
   const [remoteApprovedProviders, setRemoteApprovedProviders] = useState([]);
+  const [remoteProviderApplications, setRemoteProviderApplications] = useState([]);
 
   const [selectedProvider, setSelectedProvider] = useState("");
   const [newProvider, setNewProvider] = useState("");
@@ -292,6 +293,12 @@ function App() {
       setActiveTab("dashboard");
       setAdminPassword("");
       try {
+        setRemoteProviderApplications(await fetchProviderApplicationsForReview());
+      } catch (reviewError) {
+        setRemoteProviderApplications([]);
+        showNotice(`تم التحقق من الإدارة، لكن تعذر تحميل طلبات مقدمي الخدمة: ${reviewError.message}`);
+      }
+      try {
         setPaymentAccounts(await fetchPaymentAccounts());
         showNotice("تم التحقق من صلاحية الإدارة من قاعدة البيانات وتحميل حسابات الاستقبال.");
       } catch (accountError) {
@@ -356,6 +363,7 @@ function App() {
     setRole(USER_ROLES.CUSTOMER);
     setActiveTab("home");
     setPaymentAccounts([]);
+    setRemoteProviderApplications([]);
     showNotice("تم تسجيل الخروج من الإدارة.");
   }
 
@@ -775,20 +783,21 @@ function App() {
     }
   }
 
-  function reviewProviderApplication(applicationId, decision) {
-    const application = providerApplications.find((item) => item.id === applicationId);
-    if (!application || !["approved", "rejected"].includes(decision)) return;
-    setProviderApplications((current) => current.map((item) =>
-      item.id === applicationId
-        ? { ...item, status: decision, reviewedAt: new Date().toLocaleString("ar-SD") }
-        : item
-    ));
-    if (decision === "approved" && !providers.includes(application.businessName)) {
-      setProviders((current) => [...current, application.businessName]);
+  async function reviewProviderApplication(applicationId, decision) {
+    if (!serverAdminVerified) {
+      showNotice("يلزم تسجيل دخول إداري موثّق لمراجعة طلبات الانضمام.");
+      return;
     }
-    showNotice(decision === "approved"
-      ? "تم اعتماد الطلب وإضافة النشاط إلى قائمة مقدمي الخدمات التجريبية."
-      : "تم رفض طلب الانضمام التجريبي.");
+    try {
+      await reviewProviderApplicationOnServer(applicationId, decision);
+      setRemoteProviderApplications(await fetchProviderApplicationsForReview());
+      setRemoteApprovedProviders(await fetchApprovedProviders());
+      showNotice(decision === "approved"
+        ? "تم اعتماد مقدم الخدمة على الخادم وإضافته إلى الدليل المعتمد."
+        : "تم رفض طلب الانضمام على الخادم.");
+    } catch (error) {
+      showNotice(`تعذرت مراجعة طلب الانضمام: ${error.message}`);
+    }
   }
 
   function updateProviderStatus(request, status) {
@@ -2760,20 +2769,19 @@ textarea {
 
         {role === USER_ROLES.ADMIN && activeTab === "provider-applications" && (
           <>
-            <div className="section-head"><h2>طلبات انضمام مقدمي الخدمات</h2><p className="muted">راجع البيانات قبل إضافة النشاط إلى القائمة التجريبية.</p></div>
-            {!providerApplications.length && <div className="empty">لا توجد طلبات انضمام حتى الآن.</div>}
-            {providerApplications.map((application) => (
+            <div className="section-head"><h2>طلبات انضمام مقدمي الخدمات</h2><p className="muted">هذه الطلبات تُقرأ من Supabase، وقرارات الاعتماد تُنفذ بصلاحية الإدارة على الخادم.</p></div>
+            {!remoteProviderApplications.length && <div className="empty">لا توجد طلبات معلقة حالياً، أو تعذر تحميلها. أعد تسجيل الدخول بعد التحقق من ترحيل قاعدة البيانات.</div>}
+            {remoteProviderApplications.map((application) => (
               <article className="panel request" key={application.id}>
-                <h3>{application.businessName}</h3>
-                <span className="tag">{application.status === "pending" ? "بانتظار المراجعة" : application.status === "approved" ? "معتمد تجريبياً" : "مرفوض"}</span>
-                <p>مقدم الطلب: {application.fullName}</p><p>الهاتف: {application.phone}</p>
-                {application.email && <p>البريد الإلكتروني: {application.email}</p>}
-                <p>مجال الخدمة: {application.service}</p><p>المنطقة: {application.location}</p><p>{application.description}</p>
-                <p className="muted">تاريخ الإرسال: {application.submittedAt}</p>
-                {application.status === "pending" && <div className="actions"><button className="btn goldbtn" onClick={() => reviewProviderApplication(application.id, "approved")}>اعتماد تجريبي</button><button className="btn light" onClick={() => reviewProviderApplication(application.id, "rejected")}>رفض الطلب</button></div>}
+                <h3>{application.business_name}</h3>
+                <span className="tag">بانتظار المراجعة</span>
+                <p>مقدم الطلب: {application.profiles?.full_name || "غير مسجل"}</p>
+                <p>الهاتف: {application.public_phone || application.profiles?.phone || "غير مسجل"}</p>
+                <p>مجال الخدمة: {application.service_title}</p><p>المنطقة: {application.location}</p><p>{application.description}</p>
+                <div className="actions"><button className="btn goldbtn" onClick={() => reviewProviderApplication(application.id, "approved")}>اعتماد مقدم الخدمة</button><button className="btn light" onClick={() => reviewProviderApplication(application.id, "rejected")}>رفض الطلب</button></div>
               </article>
             ))}
-            <div className="warning">المراجعة والاعتماد هنا محليان وتجريبيان فقط، ولا يمنحان حساب دخول أو صلاحية فعلية. الاعتماد الإنتاجي يتطلب Supabase Auth وسياسات RLS.</div>
+            <div className="warning">لا تظهر بيانات الطلب إلا للإدارة ونائب المدير. الاعتماد لا يتم من المتصفح مباشرة؛ يتحقق الخادم من الدور والصلاحية.</div>
           </>
         )}
 
