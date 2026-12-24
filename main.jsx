@@ -1551,7 +1551,47 @@ textarea {
           </div>
         )}
 
-        {role === USER_ROLES.CUSTOMER && activeTab === "admin-login" && (\n          <section className="panel">\n            <div className="section-head"><h2>دخول الإدارة الآمن</h2><p className="muted">يتم التحقق من الدور من ملف المستخدم في Supabase؛ لا يكفي اختيار وضع الإدارة من الواجهة.</p></div>\n            <form onSubmit={submitAdminLogin}>\n              <div className="field"><label>البريد الإلكتروني الإداري</label><input type="email" autoComplete="username" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} required /></div>\n              <div className="field"><label>كلمة المرور</label><input type="password" autoComplete="current-password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required /></div>\n              <div className="actions"><button className="btn goldbtn" type="submit" disabled={adminLoginBusy}>{adminLoginBusy ? "جارٍ التحقق..." : "تسجيل دخول الإدارة"}</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>\n            </form>\n            <div className="warning">تتطلب هذه الشاشة تطبيق ترحيلات قاعدة البيانات وضبط إعدادات Supabase. الحسابات ذات دور customer أو provider لا يمكنها الدخول إلى الإدارة.</div>\n          </section>\n        )}\n\n        {role === USER_ROLES.ADMIN && activeTab === "payment-accounts" && serverAdminVerified && (\n          <>\n            <div className="section-head"><h2>حسابات استقبال مدفوعات إنجاز</h2><p className="muted">إدارة الحسابات تتم عبر جلسة موثقة وصلاحية إدارية يتحقق منها الخادم.</p></div>\n            <form className="panel" onSubmit={saveReceivingAccount}>\n              <h3>إضافة حساب استقبال</h3>\n              <div className="two">\n                <div className="field"><label>اسم البنك</label><input value={paymentAccountDraft.bankName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, bankName: e.target.value }))} required /></div>\n                <div className="field"><label>اسم صاحب الحساب</label><input value={paymentAccountDraft.accountHolder} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountHolder: e.target.value }))} required /></div>\n                <div className="field"><label>رقم الحساب</label><input inputMode="numeric" autoComplete="off" value={paymentAccountDraft.accountNumber} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountNumber: e.target.value }))} placeholder="أدخل رقم الحساب عند الإضافة" required /></div>\n                <div className="field"><label>الفرع (اختياري)</label><input value={paymentAccountDraft.branchName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, branchName: e.target.value }))} /></div>\n              </div>\n              <div className="warning">لا تحفظ رقم الحساب في ملفات التطبيق أو المستودع. سيُرسل مباشرة إلى قاعدة البيانات بعد تطبيق الترحيل. لا تفعّل الحساب إلا بعد التأكد من بياناته.</div>\n              <div className="actions"><button className="btn goldbtn" type="submit" disabled={paymentAccountBusy}>{paymentAccountBusy ? "جارٍ الحفظ..." : "حفظ الحساب في قاعدة البيانات"}</button><button className="btn light" type="button" onClick={adminSignOut}>تسجيل خروج الإدارة</button></div>\n            </form>\n            <div className="panel"><h3>الحسابات المسجلة ({paymentAccounts.length})</h3>\n              {!paymentAccounts.length && <div className="empty">لا توجد حسابات مسجلة. تأكد من تطبيق ترحيل حسابات الدفع أولاً.</div>}\n              {paymentAccounts.map((account) => (\n                <article className="record" key={account.id}>\n                  <h3>{account.bank_name} · {account.account_holder}</h3>\n                  <p>رقم الحساب: {account.account_number}</p><p>الفرع: {account.branch_name || "غير محدد"} · العملة: {account.currency || "SDG"}</p>\n                  <p>الحالة: <span className="tag">{account.is_active ? "نشط" : "موقوف"}</span></p>\n                  <button className="btn light" type="button" disabled={paymentAccountBusy} onClick={() => toggleReceivingAccount(account)}>{account.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}</button>\n                </article>\n              ))}\n            </div>\n          </>\n        )}\n\n        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
+        {role === USER_ROLES.CUSTOMER && activeTab === "admin-login" && (
+          <section className="panel">
+            <div className="section-head"><h2>دخول الإدارة الآمن</h2><p className="muted">يتم التحقق من الدور من ملف المستخدم في Supabase؛ لا يكفي اختيار وضع الإدارة من الواجهة.</p></div>
+            <form onSubmit={submitAdminLogin}>
+              <div className="field"><label>البريد الإلكتروني الإداري</label><input type="email" autoComplete="username" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} required /></div>
+              <div className="field"><label>كلمة المرور</label><input type="password" autoComplete="current-password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} required /></div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={adminLoginBusy}>{adminLoginBusy ? "جارٍ التحقق..." : "تسجيل دخول الإدارة"}</button><button className="btn light" type="button" onClick={() => setActiveTab("home")}>رجوع</button></div>
+            </form>
+            <div className="warning">تتطلب هذه الشاشة تطبيق ترحيلات قاعدة البيانات وضبط إعدادات Supabase. الحسابات ذات دور customer أو provider لا يمكنها الدخول إلى الإدارة.</div>
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "payment-accounts" && serverAdminVerified && (
+          <>
+            <div className="section-head"><h2>حسابات استقبال مدفوعات إنجاز</h2><p className="muted">إدارة الحسابات تتم عبر جلسة موثقة وصلاحية إدارية يتحقق منها الخادم.</p></div>
+            <form className="panel" onSubmit={saveReceivingAccount}>
+              <h3>إضافة حساب استقبال</h3>
+              <div className="two">
+                <div className="field"><label>اسم البنك</label><input value={paymentAccountDraft.bankName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, bankName: e.target.value }))} required /></div>
+                <div className="field"><label>اسم صاحب الحساب</label><input value={paymentAccountDraft.accountHolder} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountHolder: e.target.value }))} required /></div>
+                <div className="field"><label>رقم الحساب</label><input inputMode="numeric" autoComplete="off" value={paymentAccountDraft.accountNumber} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, accountNumber: e.target.value }))} placeholder="أدخل رقم الحساب عند الإضافة" required /></div>
+                <div className="field"><label>الفرع (اختياري)</label><input value={paymentAccountDraft.branchName} onChange={(e) => setPaymentAccountDraft((v) => ({ ...v, branchName: e.target.value }))} /></div>
+              </div>
+              <div className="warning">لا تحفظ رقم الحساب في ملفات التطبيق أو المستودع. سيُرسل مباشرة إلى قاعدة البيانات بعد تطبيق الترحيل. لا تفعّل الحساب إلا بعد التأكد من بياناته.</div>
+              <div className="actions"><button className="btn goldbtn" type="submit" disabled={paymentAccountBusy}>{paymentAccountBusy ? "جارٍ الحفظ..." : "حفظ الحساب في قاعدة البيانات"}</button><button className="btn light" type="button" onClick={adminSignOut}>تسجيل خروج الإدارة</button></div>
+            </form>
+            <div className="panel"><h3>الحسابات المسجلة ({paymentAccounts.length})</h3>
+              {!paymentAccounts.length && <div className="empty">لا توجد حسابات مسجلة. تأكد من تطبيق ترحيل حسابات الدفع أولاً.</div>}
+              {paymentAccounts.map((account) => (
+                <article className="record" key={account.id}>
+                  <h3>{account.bank_name} · {account.account_holder}</h3>
+                  <p>رقم الحساب: {account.account_number}</p><p>الفرع: {account.branch_name || "غير محدد"} · العملة: {account.currency || "SDG"}</p>
+                  <p>الحالة: <span className="tag">{account.is_active ? "نشط" : "موقوف"}</span></p>
+                  <button className="btn light" type="button" disabled={paymentAccountBusy} onClick={() => toggleReceivingAccount(account)}>{account.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}</button>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
           <>
             <div className="section-head">
               <h2>النقل والسفريات البرية</h2>
