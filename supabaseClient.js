@@ -102,6 +102,81 @@ export async function fetchApprovedProviders() {
   return Array.isArray(data) ? data : [];
 }
 
+
+export async function fetchPaymentAccounts() {
+  const token = await getValidAccessToken();
+  const data = await api("/rest/v1/engaz_payment_accounts?select=id,bank_name,account_holder,account_number,branch_name,currency,is_active,created_at&order=created_at.desc", { token });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function addPaymentAccount(account) {
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_add_payment_account", {
+    method: "POST",
+    token,
+    body: {
+      p_bank_name: account.bankName,
+      p_account_holder: account.accountHolder,
+      p_account_number: account.accountNumber,
+      p_branch_name: account.branchName || null,
+    },
+  });
+}
+
+export async function setPaymentAccountActive(accountId, isActive) {
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_set_payment_account_active", {
+    method: "POST",
+    token,
+    body: { p_account_id: accountId, p_is_active: Boolean(isActive) },
+  });
+}
+
+export async function submitPaymentSubmission(submission) {
+  const token = await getValidAccessToken();
+  const amount = Number(submission.amount);
+  if (!submission.paymentAccountId || !Number.isFinite(amount) || amount <= 0) {
+    throw new Error("اختر حساب الاستقبال وأدخل مبلغاً صحيحاً.");
+  }
+  if (!submission.senderName?.trim() || !submission.transferReference?.trim()) {
+    throw new Error("أدخل اسم المحوّل ومرجع التحويل.");
+  }
+  return api("/rest/v1/engaz_payment_submissions", {
+    method: "POST",
+    token,
+    prefer: "return=representation",
+    body: {
+      payment_account_id: submission.paymentAccountId,
+      sender_name: submission.senderName.trim(),
+      amount,
+      transfer_reference: submission.transferReference.trim(),
+      customer_note: submission.note || null,
+    },
+  });
+}
+
+export async function fetchPaymentSubmissions() {
+  const token = await getValidAccessToken();
+  const data = await api("/rest/v1/engaz_payment_submissions?select=*&order=created_at.desc", { token });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function reviewPaymentSubmission(submissionId, decision, adminNote = "") {
+  if (!["verified", "rejected"].includes(decision)) {
+    throw new Error("قرار مراجعة التحويل غير صالح.");
+  }
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_review_payment_submission", {
+    method: "POST",
+    token,
+    body: {
+      p_submission_id: submissionId,
+      p_decision: decision,
+      p_admin_note: adminNote || null,
+    },
+  });
+}
+
 export function signOutLocal() {
   localStorage.removeItem(SESSION_KEY);
 }
