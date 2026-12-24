@@ -73,12 +73,14 @@ The review-only migration `202612240003_engaz_payment_accounts.sql` adds:
   and a pending/verified/rejected review state. Customers can read only their own
   submissions; administrators/deputies can review all submissions through a protected RPC.
 
-The REST client helpers are present in `supabaseClient.js`, but the screens are not
-connected yet. No real account number has been entered, no payment has been collected,
-and this migration has not been applied to Supabase. The current prototype role switch
-is not a secure admin login; do not expose account management or mark transfers verified
-through that UI. A later UI step must use the authenticated Supabase session and the
-server-side role checks. Transfer-reference entry is supported by this first schema;
-private image/file proof upload and reconciliation against the bank are not implemented.
+The REST client helpers are present in `supabaseClient.js`. The app now includes an
+administrative sign-in screen that checks the authenticated user's `profiles.role` on the
+server, plus an account-management screen that calls the protected add/activate RPCs.
+These screens remain unavailable until the migration is applied and Supabase environment
+variables are configured. No real account number is stored in the repository. No payment
+has been collected, and this migration has not been applied to Supabase. The legacy
+prototype role switch must not be used to authorize payment-account management or mark
+transfers verified. Transfer-reference entry is supported by this first schema; private
+image/file proof upload and reconciliation against the bank are not implemented.
 A submitted transfer is only a notification, not proof of receipt. Mark it verified only
 after independently confirming the funds reached the intended account.
