@@ -58,3 +58,27 @@ requests; admins/deputy admins can review pending requests through a protected R
 The states `contacted` and `confirmed` are administrative follow-up states only:
 `confirmed` must be used only after the operator confirms availability. The schema
 does not issue tickets, reserve seats, process payments, or guarantee a booking.
+
+## Receiving accounts and transfer review (prepared, not live)
+
+The review-only migration `202612240003_engaz_payment_accounts.sql` adds:
+- Multiple receiving accounts, with bank, account-holder, account number, branch,
+  currency, and an active/inactive switch.
+- Active account details readable only by authenticated customers; administrators
+  and deputy administrators can read all accounts. Anonymous users and providers
+  have no account-read policy.
+- Server-side admin/deputy-admin RPCs to add accounts and activate/deactivate them.
+  Account rows are not directly insertable, editable, or deletable by browser clients.
+- Customer transfer notifications with amount, sender name, transfer reference,
+  and a pending/verified/rejected review state. Customers can read only their own
+  submissions; administrators/deputies can review all submissions through a protected RPC.
+
+The REST client helpers are present in `supabaseClient.js`, but the screens are not
+connected yet. No real account number has been entered, no payment has been collected,
+and this migration has not been applied to Supabase. The current prototype role switch
+is not a secure admin login; do not expose account management or mark transfers verified
+through that UI. A later UI step must use the authenticated Supabase session and the
+server-side role checks. Transfer-reference entry is supported by this first schema;
+private image/file proof upload and reconciliation against the bank are not implemented.
+A submitted transfer is only a notification, not proof of receipt. Mark it verified only
+after independently confirming the funds reached the intended account.
