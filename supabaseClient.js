@@ -105,6 +105,26 @@ export async function fetchApprovedProviders() {
   return Array.isArray(data) ? data : [];
 }
 
+export async function fetchProviderApplicationsForReview() {
+  const token = await getValidAccessToken();
+  const data = await api(
+    "/rest/v1/provider_profiles?select=id,user_id,business_name,description,service_title,location,public_phone,approval_status,profiles(full_name,phone)&approval_status=eq.pending&order=id.asc",
+    { token }
+  );
+  return Array.isArray(data) ? data : [];
+}
+
+export async function reviewProviderApplicationOnServer(providerId, decision) {
+  if (!["approved", "rejected"].includes(decision)) {
+    throw new Error("قرار مراجعة غير صالح.");
+  }
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_review_provider_application", {
+    method: "POST",
+    token,
+    body: { p_provider_id: providerId, p_decision: decision },
+  });
+}
 
 export async function fetchMyProfile() {
   const token = await getValidAccessToken();
