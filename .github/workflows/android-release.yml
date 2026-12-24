@@ -52,7 +52,7 @@ jobs:
           set -euo pipefail
           echo "$ENGAZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/engaz-release.keystore"
           test -s "$RUNNER_TEMP/engaz-release.keystore"
-      - name: Build signed release APK
+      - name: Build signed release APK and Play Store AAB
         env:
           ENGAZ_STORE_PASSWORD: ${{ secrets.ENGAZ_STORE_PASSWORD }}
           ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
@@ -61,22 +61,27 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease \
+          ./gradlew assembleRelease bundleRelease \
             -Pandroid.injected.signing.store.file="$RUNNER_TEMP/engaz-release.keystore" \
             -Pandroid.injected.signing.store.password="$ENGAZ_STORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$ENGAZ_KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$ENGAZ_KEY_PASSWORD"
-      - name: Verify APK signature
+      - name: Verify APK and AAB signatures
         run: |
           set -euo pipefail
           APK="android/app/build/outputs/apk/release/app-release.apk"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
           test -s "$APK"
+          test -s "$AAB"
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/apksigner" verify --verbose "$APK"
-      - name: Upload signed release APK
+          jarsigner -verify -verbose -certs "$AAB" >/dev/null
+      - name: Upload signed Android release files
         uses: actions/upload-artifact@v4
         with:
-          name: ENGAZ-Android-Release-Signed
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: ENGAZ-Android-Release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
           retention-days: 30
       - name: Remove temporary signing material
