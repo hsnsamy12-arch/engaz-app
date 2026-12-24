@@ -80,7 +80,10 @@ jobs:
 
           """
               s = s[:marker.start()] + block + s[marker.start():]
-          match = re.search(r"(?m)^(\s*)release\s*\{", s)
+          build_types = re.search(r"(?m)^\s*buildTypes\s*\{", s)
+          if not build_types:
+              raise SystemExit("Could not locate Android buildTypes block.")
+          match = re.search(r"(?m)^(\s*)release\s*\{", s, build_types.end())
           if not match:
               raise SystemExit("Could not locate release build type.")
           pos = match.end()
