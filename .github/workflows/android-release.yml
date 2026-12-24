@@ -1,0 +1,110 @@
+name: Build ENGAZ Signed Release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Validate signing secrets
+        env:
+          ENGAZ_KEYSTORE_BASE64: ${{ secrets.ENGAZ_KEYSTORE_BASE64 }}
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+        run: |
+          test -n "$ENGAZ_KEYSTORE_BASE64" || (echo "Missing ENGAZ_KEYSTORE_BASE64" && exit 1)
+          test -n "$ENGAZ_KEY_ALIAS" || (echo "Missing ENGAZ_KEY_ALIAS" && exit 1)
+          test -n "$ENGAZ_KEYSTORE_PASSWORD" || (echo "Missing ENGAZ_KEYSTORE_PASSWORD" && exit 1)
+          test -n "$ENGAZ_KEY_PASSWORD" || (echo "Missing ENGAZ_KEY_PASSWORD" && exit 1)
+
+      - name: Install dependencies and build web app
+        run: |
+          npm ci
+          npm run build
+
+      - name: Setup Android platform
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Configure Android release signing
+        env:
+          ENGAZ_KEYSTORE_BASE64: ${{ secrets.ENGAZ_KEYSTORE_BASE64 }}
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+        run: |
+          echo "$ENGAZ_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/engaz-release.keystore"
+          test -s "$RUNNER_TEMP/engaz-release.keystore"
+          export ENGAZ_KEYSTORE_PATH="$RUNNER_TEMP/engaz-release.keystore"
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          p = Path("android/app/build.gradle")
+          if not p.exists():
+              raise SystemExit("Expected Android Gradle Groovy build file was not generated.")
+          s = p.read_text()
+          if "signingConfigs {" not in s:
+              marker = re.search(r"(?m)^\\s*buildTypes\\s*\\{", s)
+              if not marker:
+                  raise SystemExit("Could not locate Android buildTypes block.")
+              block = """    signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ENGAZ_KEYSTORE_PATH"))
+                      storePassword System.getenv("ENGAZ_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ENGAZ_KEY_ALIAS")
+                      keyPassword System.getenv("ENGAZ_KEY_PASSWORD")
+                  }
+              }
+
+          """
+              s = s[:marker.start()] + block + s[marker.start():]
+          match = re.search(r"(?m)^(\\s*)release\\s*\\{", s)
+          if not match:
+              raise SystemExit("Could not locate release build type.")
+          pos = match.end()
+          s = s[:pos] + '\\n' + match.group(1) + '    signingConfig signingConfigs.release' + s[pos:]
+          p.write_text(s)
+          PY
+        shell: bash
+
+      - name: Build signed APK and AAB
+        env:
+          ENGAZ_KEY_ALIAS: ${{ secrets.ENGAZ_KEY_ALIAS }}
+          ENGAZ_KEYSTORE_PASSWORD: ${{ secrets.ENGAZ_KEYSTORE_PASSWORD }}
+          ENGAZ_KEY_PASSWORD: ${{ secrets.ENGAZ_KEY_PASSWORD }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease
+
+      - name: Upload signed release files
+        uses: actions/upload-artifact@v4
+        with:
+          name: ENGAZ-Signed-Release
+          path: |
+            android/app/build/outputs/apk/release/app-release.apk
+            android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
