@@ -37,3 +37,17 @@ local-only and are not yet synchronized. The app must be built with the two Vite
 environment variables below. Provider approval is restricted to the
 `engaz_review_provider_application` RPC and must be connected to a protected admin UI
 before production use. Preserve the existing localStorage keys during future migration.
+
+## Intercity bus trips (prepared, not live)
+
+The review-only migration `202612240002_engaz_bus_trips.sql` defines a shared
+bus-trip table for departures from Ad Damer and Atbara, approved public listings,
+pending submissions, and an admin/deputy-admin review RPC. It does not create ticket
+reservations, lock seats, or guarantee availability. The RPC checks the server-side
+profile role; client-side role switching is not authorization.
+
+The REST client exposes helpers for listing approved trips, submitting a pending trip,
+and loading/reviewing pending trips. The current bus UI still uses device-local storage
+until the owner approves the database migration and a real authenticated admin/provider
+workflow is implemented and tested. Do not apply this migration before reviewing the
+existing base migration and the live Supabase policies.
