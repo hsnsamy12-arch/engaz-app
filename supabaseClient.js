@@ -103,6 +103,14 @@ export async function fetchApprovedProviders() {
 }
 
 
+export async function fetchMyProfile() {
+  const token = await getValidAccessToken();
+  const user = await api("/auth/v1/user", { token });
+  if (!user?.id) throw new Error("تعذر تحديد المستخدم المسجل.");
+  const rows = await api(`/rest/v1/profiles?select=id,full_name,role&id=eq.${encodeURIComponent(user.id)}&limit=1`, { token });
+  return Array.isArray(rows) ? rows[0] || null : null;
+}
+
 export async function fetchPaymentAccounts() {
   const token = await getValidAccessToken();
   const data = await api("/rest/v1/engaz_payment_accounts?select=id,bank_name,account_holder,account_number,branch_name,currency,is_active,created_at&order=created_at.desc", { token });
