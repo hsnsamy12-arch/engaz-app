@@ -105,3 +105,43 @@ export async function fetchApprovedProviders() {
 export function signOutLocal() {
   localStorage.removeItem(SESSION_KEY);
 }
+
+export async function fetchApprovedBusTrips() {
+  const data = await api("/rest/v1/engaz_bus_trips?select=id,company_name,departure_city,destination_city,travel_date,departure_time,ticket_price,currency,office_phone,advertised_seats&status=eq.approved&order=travel_date.asc.nullslast");
+  return Array.isArray(data) ? data : [];
+}
+
+export async function submitBusTrip(trip) {
+  const token = await getValidAccessToken();
+  return api("/rest/v1/engaz_bus_trips", {
+    method: "POST",
+    token,
+    prefer: "return=representation",
+    body: {
+      company_name: trip.company,
+      departure_city: trip.departure,
+      destination_city: trip.destination,
+      travel_date: trip.travelDate || null,
+      departure_time: trip.departureTime || null,
+      ticket_price: trip.price === "" ? null : Number(trip.price),
+      office_phone: trip.contact || null,
+      advertised_seats: trip.seats === "" ? null : Number(trip.seats),
+    },
+  });
+}
+
+export async function fetchBusTripsForReview() {
+  const token = await getValidAccessToken();
+  const data = await api("/rest/v1/engaz_bus_trips?select=*&status=eq.pending&order=created_at.asc", { token });
+  return Array.isArray(data) ? data : [];
+}
+
+export async function reviewBusTrip(tripId, decision) {
+  if (!["approved", "rejected"].includes(decision)) throw new Error("قرار مراجعة غير صالح.");
+  const token = await getValidAccessToken();
+  return api("/rest/v1/rpc/engaz_review_bus_trip", {
+    method: "POST",
+    token,
+    body: { p_trip_id: tripId, p_decision: decision },
+  });
+}
