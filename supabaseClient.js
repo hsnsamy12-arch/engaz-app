@@ -82,11 +82,14 @@ async function getValidAccessToken() {
 
 export async function submitProviderApplication(application) {
   const token = await getValidAccessToken();
+  const user = await api("/auth/v1/user", { token });
+  if (!user?.id) throw new Error("تعذر تحديد حساب مقدم الخدمة.");
   return api("/rest/v1/provider_profiles", {
     method: "POST",
     token,
     prefer: "return=representation",
     body: {
+      user_id: user.id,
       business_name: application.businessName,
       description: application.description,
       service_title: application.service,
