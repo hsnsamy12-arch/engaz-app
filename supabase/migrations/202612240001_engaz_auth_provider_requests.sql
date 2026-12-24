@@ -71,6 +71,16 @@ for select
 to authenticated
 using ((select public.current_user_role()) in ('admin', 'deputy_admin'));
 
+-- The admin review screen reads the applicant's name and phone through the
+-- profiles relation. Keep customer self-read intact and grant admin/deputy
+-- visibility without exposing profiles to anonymous users.
+drop policy if exists profiles_admin_read on public.profiles;
+create policy profiles_admin_read
+on public.profiles
+for select
+to authenticated
+using ((select public.current_user_role()) in ('admin', 'deputy_admin'));
+
 -- Approval is performed only through a SECURITY DEFINER RPC. Do not grant
 -- direct approval_status updates to authenticated users: the existing owner
 -- update policy must never let an applicant approve their own record.
