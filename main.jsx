@@ -63,6 +63,40 @@ const featuredProviders = [
   },
 ];
 
+const insuranceDirectory = [
+  ["شركة الشرق الأوسط للتأمين", "تأمين المركبات والخدمات التأمينية"],
+  ["شركة شيكان للتأمين", "الاستفسار عن التأمين والتغطيات"],
+  ["الشركة السودانية للتأمين", "الاستفسار عن المنتجات التأمينية"],
+  ["شركة النيلين للتأمين", "الاستفسار عن الخدمات والشروط"],
+  ["شركة أفريقانو للتأمين", "الاستفسار عن التغطيات المتاحة"],
+  ["جهاز الرقابة على التأمين", "جهة رقابية ومعلوماتية؛ ليست شركة تأمين"],
+];
+
+const busDirectory = [
+  ["السفيرية", "قسم للتعريف بالبصات السفرية وخطوطها"],
+  ["أرسنال", "الاستفسار عن الرحلات والحجز"],
+  ["وطنية", "الاستفسار عن الرحلات والحجز"],
+  ["حدباي", "الاستفسار عن الرحلات والحجز"],
+  ["التوكل", "الاستفسار عن الرحلات والحجز"],
+];
+
+const airlineDirectory = [
+  ["سودانير", "رحلات داخلية ودولية — التوفر يحتاج تأكيداً"],
+  ["بدر للطيران", "رحلات داخلية ودولية — التوفر يحتاج تأكيداً"],
+  ["تاركو للطيران", "رحلات داخلية ودولية — التوفر يحتاج تأكيداً"],
+  ["نوفا للطيران", "الاستفسار عن الوجهات والرحلات"],
+  ["مصر للطيران", "الاستفسار عن الوجهات والرحلات"],
+  ["الخطوط الإثيوبية", "الاستفسار عن الوجهات والرحلات"],
+  ["الخطوط القطرية", "الاستفسار عن الوجهات والرحلات"],
+  ["الخطوط التركية", "الاستفسار عن الوجهات والرحلات"],
+  ["سلام إير", "الاستفسار عن الوجهات والرحلات"],
+];
+
+const marketplaceDirectory = [
+  ["دلالة السيارات", "قسم للإعلانات والعروض بعد مراجعتها"],
+  ["دلالة العقارات", "بيع وإيجار الأراضي والعقارات بعد مراجعة الإعلان"],
+];
+
 const skillCategories = [
   ["🪚", "النجارة والحدادة"],
   ["⚡", "الكهرباء والطاقة الشمسية"],
@@ -1251,7 +1285,31 @@ textarea {
 @media(max-width:360px) {
   .grid { grid-template-columns: 1fr; }
 }
-      `}</style>
+ 
+.owner-welcome{display:grid;grid-template-columns:170px 1fr;align-items:center;gap:24px;margin:22px 0;background:linear-gradient(125deg,#fff,#f5f0e3);border:1px solid #e6d5aa}
+.owner-photo-placeholder{min-height:170px;border-radius:22px;background:linear-gradient(145deg,#102747,#1d5260);border:3px solid #d6ad55;color:#f4dca1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;box-shadow:0 12px 25px #10274720}
+.owner-photo-placeholder:before{content:"◉";font-size:52px;line-height:1}
+.owner-photo-placeholder span{font-size:12px}
+.owner-photo-placeholder strong{font-size:15px}
+.owner-copy h2{margin:7px 0;color:#102747;font-size:24px}
+.owner-copy h3{margin:0 0 8px;color:#9b742e;font-size:19px}
+.owner-copy p{margin:0;color:#526176}
+.owner-copy small{display:inline-block;margin-top:8px;color:#28734b;font-weight:800}
+.sudan-flag{width:76px;height:48px;display:flex;flex-direction:column;overflow:hidden;border-radius:6px;box-shadow:0 3px 9px #0002;margin-bottom:10px;position:relative}
+.sudan-flag span{display:block;flex:1}
+.sudan-flag span:nth-child(1){background:#d71920}
+.sudan-flag span:nth-child(2){background:#fff}
+.sudan-flag span:nth-child(3){background:#168447}
+.sudan-flag:after{content:"";position:absolute;left:0;top:0;border-top:24px solid transparent;border-bottom:24px solid transparent;border-left:29px solid #111}
+.directory-section{margin:28px 0}
+.directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
+.directory-card{background:#fff;border:1px solid #e6eaf0;border-radius:16px;padding:17px;box-shadow:0 8px 22px #1027470c;transition:.2s}
+.directory-card:hover{transform:translateY(-3px);border-color:#d6ad55}
+.directory-card>span{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:#f7f2e6;font-size:23px}
+.directory-card h3{font-size:15px;color:#102747;margin:11px 0 6px}
+.directory-card p{font-size:12px;color:#718096;line-height:1.8;margin:0}
+@media(max-width:520px){.owner-welcome{grid-template-columns:1fr;gap:16px}.owner-photo-placeholder{min-height:125px}.directory-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.directory-card{padding:13px}}
+\n      `}</style>
 
       <header className="top">
         <div className="wrap">
@@ -1349,6 +1407,41 @@ textarea {
                   اطلب خدمة
                 </button>
               </div>
+            </section>
+
+            <section className="owner-welcome panel">
+              <div className="owner-photo-placeholder" aria-label="مكان الصورة الشخصية">
+                <span>صورة المدير</span>
+                <strong>سامي حسن</strong>
+              </div>
+              <div className="owner-copy">
+                <div className="sudan-flag" role="img" aria-label="علم السودان"><span></span><span></span><span></span></div>
+                <span className="welcome-label">نتشرف بخدمتكم</span>
+                <h2>مدير المنصة</h2>
+                <h3>سامي حسن العوض الفحل</h3>
+                <p>إنجاز — من السودان إلى العالم 🌍</p>
+                <small>الإيجابية شعارنا</small>
+              </div>
+            </section>
+
+            <section className="directory-section">
+              <div className="section-head"><h2>دليل التأمين</h2><p className="muted">بيانات تعريفية للاستفسار؛ يرجى تأكيد التغطية والأسعار والاعتماد مباشرة مع الجهة.</p></div>
+              <div className="directory-grid">{insuranceDirectory.map(([name, description]) => <article className="directory-card" key={name}><span>🛡️</span><h3>{name}</h3><p>{description}</p></article>)}</div>
+            </section>
+
+            <section className="directory-section">
+              <div className="section-head"><h2>البصات السفرية</h2><p className="muted">دليل استرشادي لشركات النقل؛ لا يمثل تأكيداً لرحلة أو مقعد أو سعر.</p></div>
+              <div className="directory-grid">{busDirectory.map(([name, description]) => <article className="directory-card" key={name}><span>🚌</span><h3>{name}</h3><p>{description}</p></article>)}</div>
+            </section>
+
+            <section className="directory-section">
+              <div className="section-head"><h2>شركات الطيران</h2><p className="muted">استفسر عن الوجهات ومواعيد التشغيل والتذاكر من الشركة قبل إتمام الحجز.</p></div>
+              <div className="directory-grid">{airlineDirectory.map(([name, description]) => <article className="directory-card" key={name}><span>✈️</span><h3>{name}</h3><p>{description}</p></article>)}</div>
+            </section>
+
+            <section className="directory-section">
+              <div className="section-head"><h2>الدلالة والإعلانات</h2><p className="muted">تُنشر الإعلانات بعد المراجعة، ويجب التحقق من الملكية والتفاصيل قبل أي اتفاق.</p></div>
+              <div className="directory-grid">{marketplaceDirectory.map(([name, description]) => <article className="directory-card" key={name}><span>🏷️</span><h3>{name}</h3><p>{description}</p></article>)}</div>
             </section>
 
             <div className="daily-message">
