@@ -60,7 +60,7 @@ grant update (business_name, description, service_title, location, public_phone)
 
 -- Replace existing INSERT/UPDATE policies to prevent permissive legacy
 -- policies from allowing an applicant to change ownership or approval state.
-do $
+do $$
 declare
   policy_row record;
 begin
@@ -74,7 +74,7 @@ begin
     execute format('drop policy if exists %I on public.provider_profiles', policy_row.policyname);
   end loop;
 end
-$;
+$$;
 
 create policy provider_profiles_applicant_insert_pending
 on public.provider_profiles
@@ -144,7 +144,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_user_id uuid;
 begin
@@ -176,7 +176,7 @@ begin
        and role = 'customer';
   end if;
 end;
-$;
+$$;
 
 revoke all on function public.engaz_review_provider_application(uuid, text) from public, anon;
 grant execute on function public.engaz_review_provider_application(uuid, text) to authenticated;
@@ -198,7 +198,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
   select pp.id, pp.user_id, pp.business_name, pp.description,
          pp.service_title, pp.location, pp.public_phone,
          pp.approval_status, p.full_name, p.phone
@@ -208,7 +208,7 @@ as $
     and auth.uid() is not null
     and (select public.current_user_role()) in ('admin', 'deputy_admin')
   order by pp.id asc;
-$;
+$$;
 
 revoke all on function public.engaz_list_pending_provider_applications() from public, anon;
 grant execute on function public.engaz_list_pending_provider_applications() to authenticated;
