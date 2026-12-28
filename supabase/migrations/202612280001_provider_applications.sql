@@ -45,6 +45,10 @@ alter table public.provider_profiles
 revoke select on public.provider_profiles from anon, authenticated;
 grant select (id, business_name, description, service_title, location, public_phone)
   on public.provider_profiles to anon, authenticated;
+-- Authenticated providers must be able to read their own account status; keep
+-- user_id and approval_status hidden from anonymous directory queries.
+grant select (user_id, approval_status)
+  on public.provider_profiles to authenticated;
 
 -- Remove broad table-level write grants before granting only applicant fields.
 -- Approval state is never writable through the client.
@@ -56,7 +60,7 @@ grant update (business_name, description, service_title, location, public_phone)
 
 -- Replace existing INSERT/UPDATE policies to prevent permissive legacy
 -- policies from allowing an applicant to change ownership or approval state.
-do $
+do $$
 declare
   policy_row record;
 begin
@@ -70,7 +74,7 @@ begin
     execute format('drop policy if exists %I on public.provider_profiles', policy_row.policyname);
   end loop;
 end
-$;
+$$;
 
 create policy provider_profiles_applicant_insert_pending
 on public.provider_profiles
@@ -99,6 +103,14 @@ on public.provider_profiles
 for select
 to anon, authenticated
 using (approval_status = 'approved');
+
+-- Applicants may inspect only their own pending/reviewed application.
+drop policy if exists provider_profiles_applicant_read_own on public.provider_profiles;
+create policy provider_profiles_applicant_read_own
+on public.provider_profiles
+for select
+to authenticated
+using (user_id = auth.uid());
 
 -- Only authenticated administrators and deputies may inspect pending/rejected
 -- applications. Applicant ownership policies remain separate.
@@ -132,7 +144,7 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_user_id uuid;
 begin
@@ -164,7 +176,7 @@ begin
        and role = 'customer';
   end if;
 end;
-$;
+$$;
 
 revoke all on function public.engaz_review_provider_application(uuid, text) from public, anon;
 grant execute on function public.engaz_review_provider_application(uuid, text) to authenticated;
@@ -186,7 +198,7 @@ language sql
 stable
 security definer
 set search_path = ''
-as $
+as $$
   select pp.id, pp.user_id, pp.business_name, pp.description,
          pp.service_title, pp.location, pp.public_phone,
          pp.approval_status, p.full_name, p.phone
@@ -196,7 +208,7 @@ as $
     and auth.uid() is not null
     and (select public.current_user_role()) in ('admin', 'deputy_admin')
   order by pp.id asc;
-$;
+$$;
 
 revoke all on function public.engaz_list_pending_provider_applications() from public, anon;
 grant execute on function public.engaz_list_pending_provider_applications() to authenticated;
