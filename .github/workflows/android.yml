@@ -8,6 +8,7 @@ on:
       - main
       - docs/current-implementation-status
       - chore/android-capacitor-project
+      - feature/engaz-welcome-directory-20261228
 
 permissions:
   contents: read
