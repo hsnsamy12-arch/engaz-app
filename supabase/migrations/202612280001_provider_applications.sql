@@ -45,6 +45,10 @@ alter table public.provider_profiles
 revoke select on public.provider_profiles from anon, authenticated;
 grant select (id, business_name, description, service_title, location, public_phone)
   on public.provider_profiles to anon, authenticated;
+-- Authenticated providers must be able to read their own account status; keep
+-- user_id and approval_status hidden from anonymous directory queries.
+grant select (user_id, approval_status)
+  on public.provider_profiles to authenticated;
 
 -- Remove broad table-level write grants before granting only applicant fields.
 -- Approval state is never writable through the client.
@@ -99,6 +103,14 @@ on public.provider_profiles
 for select
 to anon, authenticated
 using (approval_status = 'approved');
+
+-- Applicants may inspect only their own pending/reviewed application.
+drop policy if exists provider_profiles_applicant_read_own on public.provider_profiles;
+create policy provider_profiles_applicant_read_own
+on public.provider_profiles
+for select
+to authenticated
+using (user_id = auth.uid());
 
 -- Only authenticated administrators and deputies may inspect pending/rejected
 -- applications. Applicant ownership policies remain separate.
