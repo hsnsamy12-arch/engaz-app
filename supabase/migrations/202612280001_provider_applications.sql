@@ -169,6 +169,38 @@ $;
 revoke all on function public.engaz_review_provider_application(uuid, text) from public, anon;
 grant execute on function public.engaz_review_provider_application(uuid, text) to authenticated;
 
+create or replace function public.engaz_list_pending_provider_applications()
+returns table (
+  id uuid,
+  user_id uuid,
+  business_name text,
+  description text,
+  service_title text,
+  location text,
+  public_phone text,
+  approval_status text,
+  applicant_full_name text,
+  applicant_phone text
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $
+  select pp.id, pp.user_id, pp.business_name, pp.description,
+         pp.service_title, pp.location, pp.public_phone,
+         pp.approval_status, p.full_name, p.phone
+  from public.provider_profiles pp
+  left join public.profiles p on p.id = pp.user_id
+  where pp.approval_status = 'pending'
+    and auth.uid() is not null
+    and (select public.current_user_role()) in ('admin', 'deputy_admin')
+  order by pp.id asc;
+$;
+
+revoke all on function public.engaz_list_pending_provider_applications() from public, anon;
+grant execute on function public.engaz_list_pending_provider_applications() to authenticated;
+
 -- 3) Extend the existing requests table with fields used by the ENGAZ form.
 alter table public.service_requests
   add column if not exists customer_name text,
