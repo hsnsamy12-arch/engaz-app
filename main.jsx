@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, onAuthStateChange, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer, updatePassword } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus, uploadServiceRequestAttachments, listServiceRequestAttachments, reviewServiceRequestAttachment, createServiceRequestAttachmentUrl } from "./src/lib/requests";
-import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
+import { listCommissionAgreements, createCommissionAgreement, updateCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
 import { submitProviderApplication as submitRemoteProviderApplication, listApprovedProviders as listRemoteApprovedProviders, listProviderApplicationsForReview, reviewProviderApplication as reviewRemoteProviderApplication } from "./src/lib/provider-applications";
 import { listApprovedBusTrips, submitBusTrip as submitRemoteBusTrip, listBusTripsForReview, reviewBusTrip as reviewRemoteBusTrip, createBusBookingRequest, listPendingBusBookingRequests, reviewBusBookingRequest as reviewRemoteBusBookingRequest } from "./src/lib/bus-travel";
 import { listReceivingAccounts, addReceivingAccount, setReceivingAccountActive, submitTransferNotification, listMyTransferNotifications, listTransferNotifications, reviewTransferNotification } from "./src/lib/payment-accounts";
@@ -910,8 +910,12 @@ function App() {
       (item) => item.requestId === request.id
     );
 
-    if (previous) {
-      showNotice("يوجد اتفاق مسجل لهذا الطلب. استخدم سجل الاتفاق الحالي.");
+    if (previous && (Number(previous.collected || 0) > 0 || (previous.payments || []).length > 0)) {
+      showNotice("هذا الاتفاق عليه دفعة سابقة ولا يمكن تعديله.");
+      return;
+    }
+    if (previous && isSupabaseConfigured && !previous.agreementId) {
+      showNotice("الاتفاق المحلي غير مرتبط بسجل الخادم؛ لا يمكن تعديله من هذه الشاشة.");
       return;
     }
 
@@ -947,37 +951,43 @@ function App() {
     let remoteAgreement = null;
     if (isSupabaseConfigured) {
       try {
-        remoteAgreement = await createCommissionAgreement(request, {
+        const payload = {
           providerName: agreementForm.providerName,
           type,
           serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
           rate: type === "نسبة مئوية" ? rate : 0,
           amount,
-        });
+        };
+        remoteAgreement = previous
+          ? await updateCommissionAgreement(previous, payload)
+          : await createCommissionAgreement(request, payload);
       } catch (error) {
         showNotice(error.message || "تعذر حفظ اتفاق العمولة على الخادم.");
         return;
       }
     }
 
+    const collected = Number(previous?.collected || 0);
     const record = {
       requestId: request.id,
-      databaseRequestId: request.databaseId || null,
-      agreementId: remoteAgreement?.id || null,
+      databaseRequestId: request.databaseId || previous?.databaseRequestId || null,
+      agreementId: remoteAgreement?.id || previous?.agreementId || null,
       providerName: agreementForm.providerName,
       type,
       serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
       rate: type === "نسبة مئوية" ? rate : 0,
       amount,
-      collected: 0,
-      remaining: amount,
-      evidence: "",
-      payments: [],
-      agreementCreatedAt: now,
+      collected,
+      remaining: amount - collected,
+      evidence: previous?.evidence || "",
+      payments: previous?.payments || [],
+      agreementCreatedAt: previous?.agreementCreatedAt || now,
       updatedAt: now,
     };
 
-    setCommissions((current) => [record, ...current]);
+    setCommissions((current) => previous
+      ? current.map((item) => item.requestId === request.id ? record : item)
+      : [record, ...current]);
 
     setRequests((current) =>
       current.map((item) =>
@@ -996,9 +1006,11 @@ function App() {
     );
 
     setAgreementForm(initialAgreement);
-    showNotice(isSupabaseConfigured
-      ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
-      : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
+    showNotice(previous
+      ? "تم تحديث اتفاق العمولة قبل تسجيل أول دفعة."
+      : isSupabaseConfigured
+        ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
+        : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
   }
 
   async function registerFinancePayment(event) {
@@ -1209,6 +1221,10 @@ function App() {
   const unassignedRequests = requests.filter(
     (item) => !commissions.some((c) => c.requestId === item.id)
   );
+  const agreementCandidates = requests.filter((item) => {
+    const existing = commissions.find((commission) => commission.requestId === item.id);
+    return !existing || (Number(existing.collected || 0) === 0 && !(existing.payments || []).length);
+  });
 
   const paymentOptions = commissions.filter(
     (item) => Number(item.amount || 0) > Number(item.collected || 0)
@@ -2715,7 +2731,7 @@ textarea {
 
             <div className="panel">
               <div className="section-head">
-                <h2>إضافة اتفاق عمولة</h2>
+                <h2>إضافة أو تعديل اتفاق عمولة</h2>
                 <p className="muted">
                   اربط الاتفاق بطلب ومقدم خدمة، وحدد طريقة الحساب والقيمة.
                 </p>
@@ -2733,16 +2749,22 @@ textarea {
                       <label>الطلب المرتبط بالاتفاق</label>
                       <select
                         value={agreementForm.requestId}
-                        onChange={(e) =>
-                          setAgreementForm((current) => ({
-                            ...current,
+                        onChange={(e) => {
+                          const selectedRequest = requests.find((item) => item.id === e.target.value);
+                          const existing = commissions.find((item) => item.requestId === e.target.value);
+                          setAgreementForm({
                             requestId: e.target.value,
-                          }))
+                            providerName: existing?.providerName || selectedRequest?.providerName || "",
+                            type: existing?.type || "مبلغ ثابت",
+                            serviceValue: existing?.serviceValue ? String(existing.serviceValue) : "",
+                            rate: existing?.rate ? String(existing.rate) : "",
+                            amount: existing && existing.type !== "نسبة مئوية" ? String(existing.amount) : "",
+                          });
                         }
                         required
                       >
                         <option value="">اختر الطلب</option>
-                        {unassignedRequests.map((item) => (
+                        {agreementCandidates.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.id} - {item.service} - {item.name}
                           </option>
