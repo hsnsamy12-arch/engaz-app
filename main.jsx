@@ -1299,8 +1299,8 @@ textarea {
 .sudan-flag span{display:block;flex:1}
 .sudan-flag span:nth-child(1){background:#d71920}
 .sudan-flag span:nth-child(2){background:#fff}
-.sudan-flag span:nth-child(3){background:#168447}
-.sudan-flag:after{content:"";position:absolute;left:0;top:0;border-top:24px solid transparent;border-bottom:24px solid transparent;border-left:29px solid #111}
+.sudan-flag span:nth-child(3){background:#111}
+.sudan-flag:after{content:"";position:absolute;left:0;top:0;border-top:24px solid transparent;border-bottom:24px solid transparent;border-left:29px solid #168447}
 .directory-section{margin:28px 0}
 .directory-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:13px}
 .directory-card{background:#fff;border:1px solid #e6eaf0;border-radius:16px;padding:17px;box-shadow:0 8px 22px #1027470c;transition:.2s}
