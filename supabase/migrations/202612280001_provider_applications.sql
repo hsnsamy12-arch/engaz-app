@@ -132,7 +132,9 @@ returns void
 language plpgsql
 security definer
 set search_path = ''
-as $$
+as $
+declare
+  v_user_id uuid;
 begin
   if auth.uid() is null
      or (select public.current_user_role()) not in ('admin', 'deputy_admin') then
@@ -146,13 +148,23 @@ begin
   update public.provider_profiles
      set approval_status = p_decision
    where id = p_provider_id
-     and approval_status = 'pending';
+     and approval_status = 'pending'
+  returning user_id into v_user_id;
 
   if not found then
     raise exception 'Application not found or already reviewed';
   end if;
+
+  -- Approved applicants become provider accounts; rejected applicants retain
+  -- their customer role. Never overwrite admin/deputy_admin privileges.
+  if p_decision = 'approved' then
+    update public.profiles
+       set role = 'provider'
+     where id = v_user_id
+       and role = 'customer';
+  end if;
 end;
-$$;
+$;
 
 revoke all on function public.engaz_review_provider_application(uuid, text) from public, anon;
 grant execute on function public.engaz_review_provider_application(uuid, text) to authenticated;
