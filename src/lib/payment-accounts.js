@@ -87,6 +87,7 @@ export async function listTransferNotifications() {
   const { data, error } = await client
     .from("engaz_payment_submissions")
     .select("id, payment_account_id, customer_id, sender_name, amount, transfer_reference, customer_note, status, reviewed_by, reviewed_at, admin_note, created_at")
+    .eq("status", "pending")
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data || [];
