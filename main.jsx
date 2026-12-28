@@ -747,7 +747,21 @@ function App() {
 
   function saveCommission(request) {
     if (isSupabaseConfigured) {
-      showNotice("عند تفعيل Supabase، أنشئ اتفاق العمولة من صفحة العمولات والتحصيل حتى يُحفظ في سجل الخادم.");
+      const previous = commissions.find((item) => item.requestId === request.id);
+      if (Number(previous?.collected || 0) > 0 || (previous?.payments || []).length > 0) {
+        showNotice("هذا الاتفاق مقفل بعد أول دفعة ولا يمكن تعديله.");
+        return;
+      }
+      setAgreementForm({
+        requestId: request.id,
+        providerName: request.providerName || previous?.providerName || "",
+        type: request.commissionType || previous?.type || "مبلغ ثابت",
+        serviceValue: request.serviceValue || previous?.serviceValue || "",
+        rate: request.commissionRate || previous?.rate || "",
+        amount: request.commissionAmount || (previous && previous.type !== "نسبة مئوية" ? previous.amount : "") || "",
+      });
+      setActiveTab("finance");
+      showNotice("يمكن تحديث الاتفاق قبل أول دفعة من صفحة العمولات والتحصيل.");
       return;
     }
     const previous = commissions.find(
@@ -2901,7 +2915,9 @@ textarea {
 
                   <div className="actions">
                     <button className="btn goldbtn" type="submit">
-                      حفظ اتفاق العمولة
+                      {commissions.some((item) => item.requestId === agreementForm.requestId)
+                        ? "تحديث الاتفاق قبل أول دفعة"
+                        : "حفظ اتفاق العمولة"}
                     </button>
                   </div>
                 </form>
