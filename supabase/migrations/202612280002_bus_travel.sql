@@ -147,7 +147,7 @@ begin
          reviewed_by = auth.uid(),
          reviewed_at = now(),
          updated_at = now()
-   where id = p_booking_id and status = 'pending';
+   where id = p_booking_id and status in ('pending', 'contacted');
   if not found then
     raise exception 'Booking request not found or already reviewed';
   end if;
