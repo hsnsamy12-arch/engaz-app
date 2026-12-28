@@ -253,7 +253,7 @@ function App() {
   }, [role, activeTab]);
 
   useEffect(() => {
-    if (!isSupabaseConfigured || role !== USER_ROLES.CUSTOMER || activeTab !== "transfer-notify") return undefined;
+    if (!isSupabaseConfigured || !authUser || role !== USER_ROLES.CUSTOMER || activeTab !== "transfer-notify") return undefined;
     let active = true;
     Promise.all([listReceivingAccounts(), listMyTransferNotifications()])
       .then(([accounts, transfers]) => {
@@ -3255,6 +3255,7 @@ textarea {
         {role === USER_ROLES.CUSTOMER && activeTab === "transfer-notify" && (
           <section>
             <div className="section-head"><h2>إشعار تحويل</h2><p className="muted">إرسال بيانات التحويل للمراجعة لا يعني تأكيد استلام المبلغ.</p></div>
+            {!authUser ? <div className="warning">سجّل الدخول أولاً لعرض حسابات الاستقبال وإرسال إشعار التحويل.</div> : <>
             <form className="panel" onSubmit={handleTransferSubmit}>
               <div className="field"><label>حساب الاستقبال</label><select value={transferDraft.paymentAccountId} onChange={(e) => setTransferDraft(v => ({...v,paymentAccountId:e.target.value}))} required><option value="">اختر حساباً نشطاً</option>{receivingAccounts.map(a => <option key={a.id} value={a.id}>{a.bank_name} — {a.account_holder} — {a.account_number}</option>)}</select></div>
               <div className="formgrid">
@@ -3267,6 +3268,7 @@ textarea {
             </form>
             <h3>إشعاراتي السابقة</h3>
             {myTransferRows.map(x => <article className="panel request" key={x.id}><p>المبلغ: {money(x.amount)} · المرجع: {x.transfer_reference}</p><p>الحالة: {x.status === "pending" ? "قيد المراجعة" : x.status === "verified" ? "تم التحقق" : "مرفوض"}</p><p>{x.admin_note || ""}</p></article>)}
+            </>}
           </section>
         )}
 
