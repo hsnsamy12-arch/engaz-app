@@ -263,7 +263,7 @@ function App() {
       })
       .catch((error) => { if (active) showNotice(error.message || "تعذر تحميل بيانات التحويل."); });
     return () => { active = false; };
-  }, [role, activeTab]);
+  }, [role, activeTab, authUser]);
 
   useEffect(() => {
     // Remote account data must never be written into shared legacy device keys.
