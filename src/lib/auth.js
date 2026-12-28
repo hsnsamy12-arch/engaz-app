@@ -118,3 +118,17 @@ export function onAuthStateChange(callback) {
   });
   return () => data.subscription.unsubscribe();
 }
+
+/**
+ * Send a password recovery email using the project's configured Supabase
+ * Site URL / redirect allow-list. No password or secret is exposed to the UI.
+ */
+export async function requestPasswordReset(email) {
+  const client = requireSupabase();
+  const normalizedEmail = String(email || "").trim().toLowerCase();
+  if (!normalizedEmail) {
+    throw new Error("أدخل البريد الإلكتروني أولاً.");
+  }
+  const { error } = await client.auth.resetPasswordForEmail(normalizedEmail);
+  if (error) throw error;
+}
