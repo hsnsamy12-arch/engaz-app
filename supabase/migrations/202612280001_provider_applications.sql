@@ -33,6 +33,8 @@ after insert on auth.users
 for each row execute procedure public.engaz_handle_new_auth_user();
 
 -- 2) Add provider directory fields to the existing provider_profiles table.
+alter table public.provider_profiles enable row level security;
+
 alter table public.provider_profiles
   add column if not exists service_title text,
   add column if not exists location text,
