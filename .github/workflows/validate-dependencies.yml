@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - integration/auth-provider-unification-v2
   push:
     branches:
       - main
