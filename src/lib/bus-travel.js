@@ -118,7 +118,7 @@ export async function listPendingBusBookingRequests() {
   const { data, error } = await client
     .from("engaz_bus_booking_requests")
     .select("*")
-    .eq("status", "pending")
+    .in("status", ["pending", "contacted"])
     .order("created_at", { ascending: true });
   if (error) throw error;
   return data || [];
