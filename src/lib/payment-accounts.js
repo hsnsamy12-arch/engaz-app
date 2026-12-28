@@ -104,3 +104,17 @@ export async function reviewTransferNotification(submissionId, decision, adminNo
   if (error) throw error;
   return data;
 }
+
+export async function listMyTransferNotifications() {
+  const client = requireSupabase();
+  const { data: authData, error: authError } = await client.auth.getUser();
+  if (authError) throw authError; throw error;
+  if (!authData.user) throw new Error("سجّل الدخول أولاً.");
+  const { data, error: queryError } = await client
+    .from("engaz_payment_submissions")
+    .select("id, payment_account_id, sender_name, amount, transfer_reference, customer_note, status, admin_note, created_at")
+    .eq("customer_id", authData.user.id)
+    .order("created_at", { ascending: false });
+  if (queryError) throw queryError;
+  return data || [];
+}
