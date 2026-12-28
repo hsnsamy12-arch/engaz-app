@@ -2094,6 +2094,26 @@ textarea {
                 </article>
               ))}
             </div>
+
+            {approvedProviderRows.length > 0 && (
+              <>
+                <div className="section-head" style={{ marginTop: 24 }}>
+                  <h2>مقدمو الخدمات المعتمدون</h2>
+                  <p className="muted">هذه الأنشطة اجتازت مراجعة الإدارة في إنجاز.</p>
+                </div>
+                <div className="grid">
+                  {approvedProviderRows.map((provider) => (
+                    <article className="provider" key={provider.id}>
+                      <span className="tag">{provider.service_title}</span>
+                      <h3>{provider.business_name}</h3>
+                      <p>{provider.description}</p>
+                      <p className="muted">{provider.location}</p>
+                      {provider.public_phone && <p>التواصل: {provider.public_phone}</p>}
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
 
