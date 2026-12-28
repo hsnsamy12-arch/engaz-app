@@ -2757,7 +2757,7 @@ textarea {
                 </p>
               </div>
 
-              {!unassignedRequests.length ? (
+              {!agreementCandidates.length ? (
                 <div className="empty">
                   لا توجد طلبات جديدة بلا اتفاق عمولة.
                   أضف طلباً أولاً أو راجع الاتفاقات الحالية.
@@ -2780,7 +2780,7 @@ textarea {
                             rate: existing?.rate ? String(existing.rate) : "",
                             amount: existing && existing.type !== "نسبة مئوية" ? String(existing.amount) : "",
                           });
-                        }
+                        }}
                         required
                       >
                         <option value="">اختر الطلب</option>
