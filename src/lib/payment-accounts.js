@@ -108,7 +108,7 @@ export async function reviewTransferNotification(submissionId, decision, adminNo
 export async function listMyTransferNotifications() {
   const client = requireSupabase();
   const { data: authData, error: authError } = await client.auth.getUser();
-  if (authError) throw authError; throw error;
+  if (authError) throw authError;
   if (!authData.user) throw new Error("سجّل الدخول أولاً.");
   const { data, error: queryError } = await client
     .from("engaz_payment_submissions")
