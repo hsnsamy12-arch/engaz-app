@@ -4,10 +4,12 @@
 - Supabase JavaScript SDK modules for provider applications and approval review.
 - Supabase JavaScript SDK modules for bus trips, booking requests, and administrative review.
 - Supabase JavaScript SDK modules for receiving accounts and transfer-notification review.
-- Three database migration drafts copied from the provider-registration feature branch and renamed in chronological order.
+- React screens wired to the SDK for provider application/review, bus travel/bookings, receiving accounts, and transfer notifications.
+- A server-side commission update RPC that permits edits only before the first payment, with row locking to serialize edits against payment insertion.
+- Four database migration drafts copied from the provider-registration feature branch and renamed in chronological order.
 
 ## Important integration boundary
-These modules are an API layer. They are not yet connected to the React navigation/forms in `main.jsx`. The existing authenticated request, attachment, and commission flows remain sourced from `feat/email-auth-recovery`.
+The new provider, bus-travel, and payment modules are connected to React navigation/forms in `main.jsx`. The existing authenticated request and attachment flows remain sourced from `feat/email-auth-recovery`.
 
 ## Database safety
 The SQL files are review drafts only. Do not run them against the live Supabase project until:
@@ -20,6 +22,5 @@ The SQL files are review drafts only. Do not run them against the live Supabase 
 A transfer notification is not proof of funds received. Only an administrator's server-side review may mark a submission verified. The app must not automatically mark a transfer as paid.
 
 ## Not completed by this branch
-- React UI wiring for provider registration/review, bus trips/bookings, and receiving-account/transfer review.
 - End-to-end Supabase tests against the live project.
 - APK build, production migration, merge to `main`, or deployment.
