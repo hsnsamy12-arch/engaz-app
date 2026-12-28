@@ -2324,7 +2324,7 @@ textarea {
                       <label>مقدم الخدمة المسؤول</label>
                       <select
                         value={isSupabaseConfigured ? (r.providerId || "") : (r.providerName || previousCommission?.providerName || "")}
-                        disabled={agreementLocked || Boolean(previousCommission)}
+                        disabled={agreementLocked}
                         onChange={(e) => {
                           if (isSupabaseConfigured) {
                             const provider = remoteProviders.find((item) => item.id === e.target.value);
@@ -2359,7 +2359,7 @@ textarea {
                       <label>طريقة الحساب</label>
                       <select
                         value={selectedType}
-                        disabled={agreementLocked || Boolean(previousCommission)}
+                        disabled={agreementLocked}
                         onChange={(e) =>
                           updateRequest(r.id, {
                             commissionType: e.target.value,
@@ -2379,7 +2379,7 @@ textarea {
                           <input
                             type="number"
                             min="1"
-                            disabled={agreementLocked || Boolean(previousCommission)}
+                            disabled={agreementLocked}
                             value={r.serviceValue ?? previousCommission?.serviceValue ?? ""}
                             onChange={(e) =>
                               updateRequest(r.id, {
@@ -2397,7 +2397,7 @@ textarea {
                             min="0.01"
                             max="100"
                             step="0.01"
-                            disabled={agreementLocked || Boolean(previousCommission)}
+                            disabled={agreementLocked}
                             value={r.commissionRate ?? previousCommission?.rate ?? ""}
                             onChange={(e) =>
                               updateRequest(r.id, {
@@ -2423,7 +2423,7 @@ textarea {
                         <input
                           type="number"
                           min="1"
-                          disabled={agreementLocked || Boolean(previousCommission)}
+                          disabled={agreementLocked}
                           value={r.commissionAmount ?? previousCommission?.amount ?? ""}
                           onChange={(e) =>
                             updateRequest(r.id, {
@@ -2485,9 +2485,13 @@ textarea {
                     <button
                       className="btn goldbtn"
                       onClick={() => saveCommission(r)}
-                      disabled={Boolean(previousCommission)}
+                      disabled={agreementLocked}
                     >
-                      {previousCommission ? "الاتفاق مسجل" : "حفظ الاتفاق / تسجيل التحصيل"}
+                      {agreementLocked
+                        ? "الاتفاق مقفل بعد أول تحصيل"
+                        : previousCommission
+                          ? "تحديث الاتفاق / تسجيل التحصيل"
+                          : "حفظ الاتفاق / تسجيل التحصيل"}
                     </button>
                   </div>
                 </article>
