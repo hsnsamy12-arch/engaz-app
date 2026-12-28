@@ -58,36 +58,14 @@ export async function listProviderApplicationsForReview() {
   if (authError) throw authError;
   if (!authData.user) throw new Error("انتهت الجلسة. سجّل الدخول مجدداً.");
 
-  const { data: profile, error: profileError } = await client
-    .from("profiles")
-    .select("role")
-    .eq("id", authData.user.id)
-    .single();
-  if (profileError) throw profileError;
-  if (!["admin", "deputy_admin"].includes(profile.role)) {
-    throw new Error("هذه العملية متاحة للإدارة ونائب المدير فقط.");
-  }
-
-  const { data, error } = await client
-    .from("provider_profiles")
-    .select("id, user_id, business_name, description, service_title, location, public_phone, approval_status")
-    .eq("approval_status", "pending")
-    .order("id", { ascending: true });
+  const { data, error } = await client.rpc("engaz_list_pending_provider_applications");
   if (error) throw error;
-
-  const userIds = [...new Set((data || []).map((item) => item.user_id).filter(Boolean))];
-  let profilesById = new Map();
-  if (userIds.length) {
-    const { data: profiles, error: peopleError } = await client
-      .from("profiles")
-      .select("id, full_name, phone")
-      .in("id", userIds);
-    if (peopleError) throw peopleError;
-    profilesById = new Map((profiles || []).map((item) => [item.id, item]));
-  }
   return (data || []).map((item) => ({
     ...item,
-    applicant: profilesById.get(item.user_id) || null,
+    applicant: {
+      full_name: item.applicant_full_name || "",
+      phone: item.applicant_phone || "",
+    },
   }));
 }
 
