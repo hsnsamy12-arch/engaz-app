@@ -2759,8 +2759,7 @@ textarea {
 
               {!agreementCandidates.length ? (
                 <div className="empty">
-                  لا توجد طلبات جديدة بلا اتفاق عمولة.
-                  أضف طلباً أولاً أو راجع الاتفاقات الحالية.
+                  لا توجد طلبات جديدة أو اتفاقات قابلة للتعديل قبل أول دفعة.
                 </div>
               ) : (
                 <form onSubmit={createFinanceAgreement}>
