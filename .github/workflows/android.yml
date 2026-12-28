@@ -1,3 +1,4 @@
+0
 
 name: Build Engaz Android APK
 
@@ -7,6 +8,7 @@ on:
     branches:
       - main
       - docs/current-implementation-status
+      - chore/android-capacitor-project
 
 permissions:
   contents: read
