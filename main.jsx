@@ -4,7 +4,10 @@ import { createRoot } from "react-dom/client";
 import { isSupabaseConfigured } from "./src/lib/supabase";
 import { getCurrentUserProfile, onAuthStateChange, sendPasswordResetEmail, signInWithEmail, signOut, signUpCustomer, updatePassword } from "./src/lib/auth";
 import { createServiceRequest, listMyServiceRequests, listAssignedProviderRequests, updateAssignedRequestStatus, listAdminServiceRequests, listApprovedProviders, assignRequestToProvider as assignRemoteRequestToProvider, updateAdminRequestStatus as updateRemoteAdminRequestStatus, uploadServiceRequestAttachments, listServiceRequestAttachments, reviewServiceRequestAttachment, createServiceRequestAttachmentUrl } from "./src/lib/requests";
-import { listCommissionAgreements, createCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
+import { listCommissionAgreements, createCommissionAgreement, updateCommissionAgreement, addCommissionPayment } from "./src/lib/commissions";
+import { submitProviderApplication as submitRemoteProviderApplication, listApprovedProviders as listRemoteApprovedProviders, listProviderApplicationsForReview, reviewProviderApplication as reviewRemoteProviderApplication } from "./src/lib/provider-applications";
+import { listApprovedBusTrips, submitBusTrip as submitRemoteBusTrip, listBusTripsForReview, reviewBusTrip as reviewRemoteBusTrip, createBusBookingRequest, listPendingBusBookingRequests, reviewBusBookingRequest as reviewRemoteBusBookingRequest } from "./src/lib/bus-travel";
+import { listReceivingAccounts, addReceivingAccount, setReceivingAccountActive, submitTransferNotification, listMyTransferNotifications, listTransferNotifications, reviewTransferNotification } from "./src/lib/payment-accounts";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -181,6 +184,23 @@ function App() {
   const [recoveryMode, setRecoveryMode] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
+  const [providerApplicationDraft, setProviderApplicationDraft] = useState({ businessName: "", service: services[0].title, location: "", description: "", phone: "" });
+  const [providerReviewRows, setProviderReviewRows] = useState([]);
+  const [approvedProviderRows, setApprovedProviderRows] = useState([]);
+  const [providerBusy, setProviderBusy] = useState(false);
+  const [busTrips, setBusTrips] = useState([]);
+  const [busTripDraft, setBusTripDraft] = useState({ company: "", departure: "الدامر", destination: "", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
+  const [busBookingDraft, setBusBookingDraft] = useState({ tripId: "", customerName: "", phone: "", passengers: "1", note: "" });
+  const [busReviewRows, setBusReviewRows] = useState([]);
+  const [busBookingReviewRows, setBusBookingReviewRows] = useState([]);
+  const [busBusy, setBusBusy] = useState(false);
+  const [receivingAccounts, setReceivingAccounts] = useState([]);
+  const [receivingAccountDraft, setReceivingAccountDraft] = useState({ bankName: "", accountHolder: "", accountNumber: "", branchName: "" });
+  const [transferDraft, setTransferDraft] = useState({ paymentAccountId: "", senderName: "", amount: "", transferReference: "", note: "" });
+  const [myTransferRows, setMyTransferRows] = useState([]);
+  const [transferReviewRows, setTransferReviewRows] = useState([]);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
@@ -196,6 +216,54 @@ function App() {
       }
     });
   }, []);
+
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return undefined;
+    let active = true;
+    Promise.all([listRemoteApprovedProviders(), listApprovedBusTrips()])
+      .then(([providerRows, tripRows]) => {
+        if (!active) return;
+        setApprovedProviderRows(providerRows);
+        setBusTrips(tripRows);
+      })
+      .catch((error) => { if (active) setNotice(error.message || "تعذر تحميل دليل مقدمي الخدمات والرحلات."); });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || role !== USER_ROLES.ADMIN) return undefined;
+    let active = true;
+    const load = async () => {
+      try {
+        if (activeTab === "provider-applications") {
+          setProviderReviewRows(await listProviderApplicationsForReview());
+        } else if (activeTab === "bus-trips") {
+          const [trips, bookings] = await Promise.all([listBusTripsForReview(), listPendingBusBookingRequests()]);
+          if (active) { setBusReviewRows(trips); setBusBookingReviewRows(bookings); }
+        } else if (activeTab === "payment-accounts") {
+          setReceivingAccounts(await listReceivingAccounts());
+        } else if (activeTab === "transfer-review") {
+          setTransferReviewRows(await listTransferNotifications());
+        }
+      } catch (error) { if (active) showNotice(error.message || "تعذر تحميل بيانات القسم."); }
+    };
+    void load();
+    return () => { active = false; };
+  }, [role, activeTab]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !authUser || role !== USER_ROLES.CUSTOMER || activeTab !== "transfer-notify") return undefined;
+    let active = true;
+    Promise.all([listReceivingAccounts(), listMyTransferNotifications()])
+      .then(([accounts, transfers]) => {
+        if (!active) return;
+        setReceivingAccounts(accounts);
+        setMyTransferRows(transfers);
+      })
+      .catch((error) => { if (active) showNotice(error.message || "تعذر تحميل بيانات التحويل."); });
+    return () => { active = false; };
+  }, [role, activeTab, authUser]);
 
   useEffect(() => {
     // Remote account data must never be written into shared legacy device keys.
@@ -344,6 +412,116 @@ function App() {
     if (typeof window !== "undefined") {
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
+  }
+
+
+  async function handleProviderApplicationSubmit(event) {
+    event.preventDefault();
+    if (!authUser) { showNotice("سجّل الدخول بحسابك أولاً قبل إرسال طلب الانضمام."); return; }
+    setProviderBusy(true);
+    try {
+      await submitRemoteProviderApplication(providerApplicationDraft);
+      setProviderApplicationDraft({ businessName: "", service: services[0].title, location: "", description: "", phone: "" });
+      showNotice("تم إرسال طلب الانضمام. سيظل قيد المراجعة حتى اعتماد الإدارة.");
+    } catch (error) { showNotice(error.message || "تعذر إرسال طلب الانضمام."); }
+    finally { setProviderBusy(false); }
+  }
+
+  async function handleProviderReview(providerId, decision) {
+    setProviderBusy(true);
+    try {
+      await reviewRemoteProviderApplication(providerId, decision);
+      setProviderReviewRows(await listProviderApplicationsForReview());
+      setApprovedProviderRows(await listRemoteApprovedProviders());
+      showNotice(decision === "approved" ? "تم اعتماد مقدم الخدمة." : "تم رفض طلب الانضمام.");
+    } catch (error) { showNotice(error.message || "تعذرت مراجعة طلب الانضمام."); }
+    finally { setProviderBusy(false); }
+  }
+
+  async function handleBusTripSubmit(event) {
+    event.preventDefault(); setBusBusy(true);
+    try {
+      await submitRemoteBusTrip(busTripDraft);
+      setBusTripDraft({ company: "", departure: "الدامر", destination: "", travelDate: "", departureTime: "", price: "", contact: "", seats: "" });
+      setBusReviewRows(await listBusTripsForReview());
+      showNotice("تم إرسال الرحلة للمراجعة، ولن تظهر للعملاء قبل اعتمادها.");
+    } catch (error) { showNotice(error.message || "تعذر حفظ الرحلة."); }
+    finally { setBusBusy(false); }
+  }
+
+  async function handleBusTripReview(tripId, decision) {
+    setBusBusy(true);
+    try {
+      await reviewRemoteBusTrip(tripId, decision);
+      const [pending, approved] = await Promise.all([listBusTripsForReview(), listApprovedBusTrips()]);
+      setBusReviewRows(pending); setBusTrips(approved);
+      showNotice(decision === "approved" ? "تم اعتماد الرحلة وإظهارها للعملاء." : "تم رفض الرحلة.");
+    } catch (error) { showNotice(error.message || "تعذرت مراجعة الرحلة."); }
+    finally { setBusBusy(false); }
+  }
+
+  async function handleBusBookingSubmit(event) {
+    event.preventDefault();
+    if (!authUser) { showNotice("سجّل الدخول أولاً لإرسال طلب الحجز."); return; }
+    setBusBusy(true);
+    try {
+      await createBusBookingRequest(busBookingDraft);
+      setBusBookingDraft({ tripId: "", customerName: "", phone: "", passengers: "1", note: "" });
+      showNotice("تم إرسال طلب الحجز للمتابعة. هذا الطلب ليس تذكرة مؤكدة؛ ستتواصل الشركة لتأكيد التوفر.");
+    } catch (error) { showNotice(error.message || "تعذر إرسال طلب الحجز."); }
+    finally { setBusBusy(false); }
+  }
+
+  async function handleBusBookingReview(bookingId, decision) {
+    setBusBusy(true);
+    try {
+      await reviewRemoteBusBookingRequest(bookingId, decision);
+      setBusBookingReviewRows(await listPendingBusBookingRequests());
+      showNotice("تم تحديث حالة طلب الحجز.");
+    } catch (error) { showNotice(error.message || "تعذر تحديث طلب الحجز."); }
+    finally { setBusBusy(false); }
+  }
+
+  async function handleReceivingAccountSubmit(event) {
+    event.preventDefault(); setPaymentBusy(true);
+    try {
+      await addReceivingAccount(receivingAccountDraft);
+      setReceivingAccountDraft({ bankName: "", accountHolder: "", accountNumber: "", branchName: "" });
+      setReceivingAccounts(await listReceivingAccounts());
+      showNotice("تم حفظ حساب الاستقبال.");
+    } catch (error) { showNotice(error.message || "تعذرت إضافة حساب الاستقبال."); }
+    finally { setPaymentBusy(false); }
+  }
+
+  async function handleReceivingAccountToggle(account) {
+    setPaymentBusy(true);
+    try {
+      await setReceivingAccountActive(account.id, !account.is_active);
+      setReceivingAccounts(await listReceivingAccounts());
+      showNotice(account.is_active ? "تم إيقاف الحساب." : "تم تفعيل الحساب.");
+    } catch (error) { showNotice(error.message || "تعذر تحديث الحساب."); }
+    finally { setPaymentBusy(false); }
+  }
+
+  async function handleTransferSubmit(event) {
+    event.preventDefault(); setPaymentBusy(true);
+    try {
+      await submitTransferNotification(transferDraft);
+      setTransferDraft({ paymentAccountId: "", senderName: "", amount: "", transferReference: "", note: "" });
+      setMyTransferRows(await listMyTransferNotifications());
+      showNotice("تم إرسال إشعار التحويل للمراجعة. الإشعار لا يثبت وصول الأموال.");
+    } catch (error) { showNotice(error.message || "تعذر إرسال إشعار التحويل."); }
+    finally { setPaymentBusy(false); }
+  }
+
+  async function handleTransferReview(submissionId, decision) {
+    setPaymentBusy(true);
+    try {
+      await reviewTransferNotification(submissionId, decision);
+      setTransferReviewRows(await listTransferNotifications());
+      showNotice(decision === "verified" ? "تم توثيق التحويل بعد التحقق." : "تم رفض إشعار التحويل.");
+    } catch (error) { showNotice(error.message || "تعذرت مراجعة إشعار التحويل."); }
+    finally { setPaymentBusy(false); }
   }
 
   function updateForm(event) {
@@ -569,7 +747,21 @@ function App() {
 
   function saveCommission(request) {
     if (isSupabaseConfigured) {
-      showNotice("عند تفعيل Supabase، أنشئ اتفاق العمولة من صفحة العمولات والتحصيل حتى يُحفظ في سجل الخادم.");
+      const previous = commissions.find((item) => item.requestId === request.id);
+      if (Number(previous?.collected || 0) > 0 || (previous?.payments || []).length > 0) {
+        showNotice("هذا الاتفاق مقفل بعد أول دفعة ولا يمكن تعديله.");
+        return;
+      }
+      setAgreementForm({
+        requestId: request.id,
+        providerName: request.providerName || previous?.providerName || "",
+        type: request.commissionType || previous?.type || "مبلغ ثابت",
+        serviceValue: request.serviceValue || previous?.serviceValue || "",
+        rate: request.commissionRate || previous?.rate || "",
+        amount: request.commissionAmount || (previous && previous.type !== "نسبة مئوية" ? previous.amount : "") || "",
+      });
+      setActiveTab("finance");
+      showNotice("يمكن تحديث الاتفاق قبل أول دفعة من صفحة العمولات والتحصيل.");
       return;
     }
     const previous = commissions.find(
@@ -732,8 +924,12 @@ function App() {
       (item) => item.requestId === request.id
     );
 
-    if (previous) {
-      showNotice("يوجد اتفاق مسجل لهذا الطلب. استخدم سجل الاتفاق الحالي.");
+    if (previous && (Number(previous.collected || 0) > 0 || (previous.payments || []).length > 0)) {
+      showNotice("هذا الاتفاق عليه دفعة سابقة ولا يمكن تعديله.");
+      return;
+    }
+    if (previous && isSupabaseConfigured && !previous.agreementId) {
+      showNotice("الاتفاق المحلي غير مرتبط بسجل الخادم؛ لا يمكن تعديله من هذه الشاشة.");
       return;
     }
 
@@ -769,37 +965,43 @@ function App() {
     let remoteAgreement = null;
     if (isSupabaseConfigured) {
       try {
-        remoteAgreement = await createCommissionAgreement(request, {
+        const payload = {
           providerName: agreementForm.providerName,
           type,
           serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
           rate: type === "نسبة مئوية" ? rate : 0,
           amount,
-        });
+        };
+        remoteAgreement = previous
+          ? await updateCommissionAgreement(previous, payload)
+          : await createCommissionAgreement(request, payload);
       } catch (error) {
         showNotice(error.message || "تعذر حفظ اتفاق العمولة على الخادم.");
         return;
       }
     }
 
+    const collected = Number(previous?.collected || 0);
     const record = {
       requestId: request.id,
-      databaseRequestId: request.databaseId || null,
-      agreementId: remoteAgreement?.id || null,
+      databaseRequestId: request.databaseId || previous?.databaseRequestId || null,
+      agreementId: remoteAgreement?.id || previous?.agreementId || null,
       providerName: agreementForm.providerName,
       type,
       serviceValue: type === "نسبة مئوية" ? serviceValue : 0,
       rate: type === "نسبة مئوية" ? rate : 0,
       amount,
-      collected: 0,
-      remaining: amount,
-      evidence: "",
-      payments: [],
-      agreementCreatedAt: now,
+      collected,
+      remaining: amount - collected,
+      evidence: previous?.evidence || "",
+      payments: previous?.payments || [],
+      agreementCreatedAt: previous?.agreementCreatedAt || now,
       updatedAt: now,
     };
 
-    setCommissions((current) => [record, ...current]);
+    setCommissions((current) => previous
+      ? current.map((item) => item.requestId === request.id ? record : item)
+      : [record, ...current]);
 
     setRequests((current) =>
       current.map((item) =>
@@ -818,9 +1020,11 @@ function App() {
     );
 
     setAgreementForm(initialAgreement);
-    showNotice(isSupabaseConfigured
-      ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
-      : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
+    showNotice(previous
+      ? "تم تحديث اتفاق العمولة قبل تسجيل أول دفعة."
+      : isSupabaseConfigured
+        ? "تم حفظ اتفاق العمولة على قاعدة البيانات وربطه بالطلب."
+        : "تم إنشاء اتفاق العمولة محلياً على هذا الجهاز فقط.");
   }
 
   async function registerFinancePayment(event) {
@@ -995,6 +1199,9 @@ function App() {
   const customerNav = [
     ["home", "الرئيسية"],
     ["services", "الخدمات"],
+    ["bus-travel", "النقل والسفريات"],
+    ["provider-register", "انضم كمقدم خدمة"],
+    ["transfer-notify", "إشعار تحويل"],
     ["opportunities", "فرص العمل"],
     ["skills", "المهارات والإبداع"],
     ["learning", "التدريب والتعلم"],
@@ -1008,6 +1215,10 @@ function App() {
     ["manage", "إدارة الطلبات"],
     ["finance", "العمولات والتحصيل"],
     ["providers", "مقدمو الخدمات"],
+    ["provider-applications", "طلبات الانضمام"],
+    ["bus-trips", "إدارة رحلات البصات"],
+    ["payment-accounts", "حسابات الاستقبال"],
+    ["transfer-review", "مراجعة التحويلات"],
   ];
 
   const providerNav = [
@@ -1024,6 +1235,10 @@ function App() {
   const unassignedRequests = requests.filter(
     (item) => !commissions.some((c) => c.requestId === item.id)
   );
+  const agreementCandidates = requests.filter((item) => {
+    const existing = commissions.find((commission) => commission.requestId === item.id);
+    return !existing || (Number(existing.collected || 0) === 0 && !(existing.payments || []).length);
+  });
 
   const paymentOptions = commissions.filter(
     (item) => Number(item.amount || 0) > Number(item.collected || 0)
@@ -1893,6 +2108,26 @@ textarea {
                 </article>
               ))}
             </div>
+
+            {approvedProviderRows.length > 0 && (
+              <>
+                <div className="section-head" style={{ marginTop: 24 }}>
+                  <h2>مقدمو الخدمات المعتمدون</h2>
+                  <p className="muted">هذه الأنشطة اجتازت مراجعة الإدارة في إنجاز.</p>
+                </div>
+                <div className="grid">
+                  {approvedProviderRows.map((provider) => (
+                    <article className="provider" key={provider.id}>
+                      <span className="tag">{provider.service_title}</span>
+                      <h3>{provider.business_name}</h3>
+                      <p>{provider.description}</p>
+                      <p className="muted">{provider.location}</p>
+                      {provider.public_phone && <p>التواصل: {provider.public_phone}</p>}
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
           </>
         )}
 
@@ -2530,16 +2765,15 @@ textarea {
 
             <div className="panel">
               <div className="section-head">
-                <h2>إضافة اتفاق عمولة</h2>
+                <h2>إضافة أو تعديل اتفاق عمولة</h2>
                 <p className="muted">
                   اربط الاتفاق بطلب ومقدم خدمة، وحدد طريقة الحساب والقيمة.
                 </p>
               </div>
 
-              {!unassignedRequests.length ? (
+              {!agreementCandidates.length ? (
                 <div className="empty">
-                  لا توجد طلبات جديدة بلا اتفاق عمولة.
-                  أضف طلباً أولاً أو راجع الاتفاقات الحالية.
+                  لا توجد طلبات جديدة أو اتفاقات قابلة للتعديل قبل أول دفعة.
                 </div>
               ) : (
                 <form onSubmit={createFinanceAgreement}>
@@ -2548,16 +2782,22 @@ textarea {
                       <label>الطلب المرتبط بالاتفاق</label>
                       <select
                         value={agreementForm.requestId}
-                        onChange={(e) =>
-                          setAgreementForm((current) => ({
-                            ...current,
+                        onChange={(e) => {
+                          const selectedRequest = requests.find((item) => item.id === e.target.value);
+                          const existing = commissions.find((item) => item.requestId === e.target.value);
+                          setAgreementForm({
                             requestId: e.target.value,
-                          }))
-                        }
+                            providerName: existing?.providerName || selectedRequest?.providerName || "",
+                            type: existing?.type || "مبلغ ثابت",
+                            serviceValue: existing?.serviceValue ? String(existing.serviceValue) : "",
+                            rate: existing?.rate ? String(existing.rate) : "",
+                            amount: existing && existing.type !== "نسبة مئوية" ? String(existing.amount) : "",
+                          });
+                        }}
                         required
                       >
                         <option value="">اختر الطلب</option>
-                        {unassignedRequests.map((item) => (
+                        {agreementCandidates.map((item) => (
                           <option key={item.id} value={item.id}>
                             {item.id} - {item.service} - {item.name}
                           </option>
@@ -2675,7 +2915,9 @@ textarea {
 
                   <div className="actions">
                     <button className="btn goldbtn" type="submit">
-                      حفظ اتفاق العمولة
+                      {commissions.some((item) => item.requestId === agreementForm.requestId)
+                        ? "تحديث الاتفاق قبل أول دفعة"
+                        : "حفظ اتفاق العمولة"}
                     </button>
                   </div>
                 </form>
@@ -2928,6 +3170,132 @@ textarea {
             })}
           </>
         )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "provider-register" && (
+          <section className="panel">
+            <div className="section-head"><h2>طلب الانضمام كمقدم خدمة</h2><p className="muted">تحتاج إلى حساب مسجل. لا يظهر نشاطك في الدليل إلا بعد اعتماد الإدارة.</p></div>
+            {!authUser ? <div className="warning">سجّل الدخول بحسابك أولاً، ثم افتح هذا القسم لإرسال الطلب.</div> : (
+              <form onSubmit={handleProviderApplicationSubmit}>
+                <div className="formgrid">
+                  <div className="field"><label>اسم النشاط / الشركة</label><input value={providerApplicationDraft.businessName} onChange={(e) => setProviderApplicationDraft(v => ({...v,businessName:e.target.value}))} required /></div>
+                  <div className="field"><label>رقم التواصل العام</label><input value={providerApplicationDraft.phone} onChange={(e) => setProviderApplicationDraft(v => ({...v,phone:e.target.value}))} required inputMode="tel" /></div>
+                  <div className="field"><label>الخدمة</label><select value={providerApplicationDraft.service} onChange={(e) => setProviderApplicationDraft(v => ({...v,service:e.target.value}))}>{services.map(x => <option key={x.title}>{x.title}</option>)}</select></div>
+                  <div className="field"><label>المدينة / المنطقة</label><input value={providerApplicationDraft.location} onChange={(e) => setProviderApplicationDraft(v => ({...v,location:e.target.value}))} required /></div>
+                  <div className="field full"><label>وصف النشاط</label><textarea value={providerApplicationDraft.description} onChange={(e) => setProviderApplicationDraft(v => ({...v,description:e.target.value}))} required /></div>
+                </div>
+                <button className="btn goldbtn" disabled={providerBusy}>{providerBusy ? "جارٍ الإرسال..." : "إرسال طلب الانضمام"}</button>
+              </form>
+            )}
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "provider-applications" && (
+          <section>
+            <div className="section-head"><h2>طلبات انضمام مقدمي الخدمات</h2><p className="muted">لا يُنشر أي مقدم خدمة قبل اعتماد الإدارة.</p></div>
+            {!providerReviewRows.length && <div className="empty">لا توجد طلبات معلقة حالياً.</div>}
+            {providerReviewRows.map(row => <article className="panel request" key={row.id}>
+              <h3>{row.business_name}</h3><p>{row.applicant?.full_name || "اسم غير متاح"} · {row.public_phone || row.applicant?.phone || ""}</p>
+              <p>{row.service_title} · {row.location}</p><p>{row.description}</p>
+              <div className="actions"><button className="btn goldbtn" disabled={providerBusy} onClick={() => handleProviderReview(row.id,"approved")}>اعتماد</button><button className="btn light" disabled={providerBusy} onClick={() => handleProviderReview(row.id,"rejected")}>رفض</button></div>
+            </article>)}
+          </section>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "bus-travel" && (
+          <section>
+            <div className="section-head"><h2>رحلات البصات</h2><p className="muted">الرحلات المعتمدة من الدامر وعطبرة. طلب الحجز متابعة أولية وليس تذكرة مؤكدة.</p></div>
+            {!busTrips.length && <div className="empty">لا توجد رحلات معتمدة معروضة حالياً.</div>}
+            {busTrips.map(trip => <article className="panel request" key={trip.id}>
+              <h3>{trip.company_name}</h3><p>{trip.departure_city} ← {trip.destination_city}</p>
+              <p>التاريخ: {trip.travel_date || "يحدد لاحقاً"} · الزمن: {trip.departure_time || "غير محدد"}</p>
+              <p>السعر: {trip.ticket_price == null ? "يحدد من الشركة" : Number(trip.ticket_price).toLocaleString("ar-SD") + " " + trip.currency}</p>
+              {trip.office_phone && <p>التواصل: {trip.office_phone}</p>}
+              <button className="btn goldbtn" onClick={() => setBusBookingDraft(v => ({...v,tripId:trip.id}))}>اختيار الرحلة للحجز</button>
+            </article>)}
+            <form className="panel" onSubmit={handleBusBookingSubmit}>
+              <h3>إرسال طلب حجز</h3>
+              <div className="field"><label>الرحلة المختارة</label><select value={busBookingDraft.tripId} onChange={(e) => setBusBookingDraft(v => ({...v,tripId:e.target.value}))} required><option value="">اختر رحلة</option>{busTrips.map(t => <option key={t.id} value={t.id}>{t.company_name} — {t.departure_city} إلى {t.destination_city}</option>)}</select></div>
+              <div className="formgrid">
+                <div className="field"><label>الاسم</label><input value={busBookingDraft.customerName} onChange={(e) => setBusBookingDraft(v => ({...v,customerName:e.target.value}))} required /></div>
+                <div className="field"><label>رقم التواصل</label><input value={busBookingDraft.phone} onChange={(e) => setBusBookingDraft(v => ({...v,phone:e.target.value}))} required /></div>
+                <div className="field"><label>عدد المسافرين</label><input type="number" min="1" max="8" value={busBookingDraft.passengers} onChange={(e) => setBusBookingDraft(v => ({...v,passengers:e.target.value}))} required /></div>
+              </div>
+              <div className="field"><label>ملاحظات</label><textarea value={busBookingDraft.note} onChange={(e) => setBusBookingDraft(v => ({...v,note:e.target.value}))} /></div>
+              <button className="btn goldbtn" disabled={busBusy || !busTrips.length}>{busBusy ? "جارٍ الإرسال..." : "إرسال طلب الحجز"}</button>
+            </form>
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "bus-trips" && (
+          <section>
+            <div className="section-head"><h2>إدارة رحلات البصات</h2><p className="muted">تُراجع الرحلات وطلبات الحجز قبل اعتمادها أو تأكيدها.</p></div>
+            <form className="panel" onSubmit={handleBusTripSubmit}>
+              <h3>إضافة رحلة للمراجعة</h3>
+              <div className="formgrid">
+                <div className="field"><label>الشركة</label><input value={busTripDraft.company} onChange={(e) => setBusTripDraft(v => ({...v,company:e.target.value}))} required /></div>
+                <div className="field"><label>من</label><select value={busTripDraft.departure} onChange={(e) => setBusTripDraft(v => ({...v,departure:e.target.value}))}><option>الدامر</option><option>عطبرة</option></select></div>
+                <div className="field"><label>إلى</label><input value={busTripDraft.destination} onChange={(e) => setBusTripDraft(v => ({...v,destination:e.target.value}))} required /></div>
+                <div className="field"><label>تاريخ الرحلة</label><input type="date" value={busTripDraft.travelDate} onChange={(e) => setBusTripDraft(v => ({...v,travelDate:e.target.value}))} /></div>
+                <div className="field"><label>زمن المغادرة</label><input type="time" value={busTripDraft.departureTime} onChange={(e) => setBusTripDraft(v => ({...v,departureTime:e.target.value}))} /></div>
+                <div className="field"><label>سعر التذكرة بالجنيه</label><input type="number" min="0" value={busTripDraft.price} onChange={(e) => setBusTripDraft(v => ({...v,price:e.target.value}))} /></div>
+                <div className="field"><label>هاتف المكتب</label><input value={busTripDraft.contact} onChange={(e) => setBusTripDraft(v => ({...v,contact:e.target.value}))} /></div>
+                <div className="field"><label>المقاعد المعلنة</label><input type="number" min="0" value={busTripDraft.seats} onChange={(e) => setBusTripDraft(v => ({...v,seats:e.target.value}))} /></div>
+              </div>
+              <button className="btn goldbtn" disabled={busBusy}>{busBusy ? "جارٍ الحفظ..." : "إرسال للمراجعة"}</button>
+            </form>
+            <h3>الرحلات المعلقة</h3>
+            {!busReviewRows.length && <div className="empty">لا توجد رحلات معلقة.</div>}
+            {busReviewRows.map(t => <article className="panel request" key={t.id}><h3>{t.company_name}</h3><p>{t.departure_city} إلى {t.destination_city} · {t.travel_date || "دون تاريخ"}</p><div className="actions"><button className="btn goldbtn" disabled={busBusy} onClick={() => handleBusTripReview(t.id,"approved")}>اعتماد</button><button className="btn light" disabled={busBusy} onClick={() => handleBusTripReview(t.id,"rejected")}>رفض</button></div></article>)}
+            <h3>طلبات الحجز المعلقة</h3>
+            {!busBookingReviewRows.length && <div className="empty">لا توجد طلبات حجز معلقة.</div>}
+            {busBookingReviewRows.map(b => <article className="panel request" key={b.id}><h3>{b.customer_name}</h3><p>{b.contact_phone} · عدد المسافرين: {b.passengers}</p><p>الرحلة: {b.trip_id}</p><p>الحالة: {b.status === "contacted" ? "تم التواصل" : "قيد المراجعة"}</p><div className="actions">{b.status === "pending" && <button className="btn goldbtn" disabled={busBusy} onClick={() => handleBusBookingReview(b.id,"contacted")}>تم التواصل</button>}<button className="btn light" disabled={busBusy} onClick={() => handleBusBookingReview(b.id,"confirmed")}>تأكيد الحجز</button><button className="btn light" disabled={busBusy} onClick={() => handleBusBookingReview(b.id,"rejected")}>رفض</button></div></article>)}
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "payment-accounts" && (
+          <section>
+            <div className="section-head"><h2>حسابات استقبال المدفوعات</h2><p className="muted">تُعرض الحسابات النشطة للعملاء فقط، وتظل بيانات الإدارة محمية بتسجيل الدخول والصلاحيات.</p></div>
+            <form className="panel" onSubmit={handleReceivingAccountSubmit}>
+              <div className="formgrid">
+                <div className="field"><label>البنك</label><input value={receivingAccountDraft.bankName} onChange={(e) => setReceivingAccountDraft(v => ({...v,bankName:e.target.value}))} required /></div>
+                <div className="field"><label>صاحب الحساب</label><input value={receivingAccountDraft.accountHolder} onChange={(e) => setReceivingAccountDraft(v => ({...v,accountHolder:e.target.value}))} required /></div>
+                <div className="field"><label>رقم الحساب</label><input inputMode="numeric" value={receivingAccountDraft.accountNumber} onChange={(e) => setReceivingAccountDraft(v => ({...v,accountNumber:e.target.value}))} required /></div>
+                <div className="field"><label>الفرع</label><input value={receivingAccountDraft.branchName} onChange={(e) => setReceivingAccountDraft(v => ({...v,branchName:e.target.value}))} /></div>
+              </div>
+              <button className="btn goldbtn" disabled={paymentBusy}>{paymentBusy ? "جارٍ الحفظ..." : "إضافة حساب استقبال"}</button>
+            </form>
+            {receivingAccounts.map(a => <article className="panel request" key={a.id}><h3>{a.bank_name} — {a.account_holder}</h3><p>الحساب: {a.account_number} · الفرع: {a.branch_name || "—"}</p><p>الحالة: {a.is_active ? "نشط" : "موقوف"}</p><button className="btn light" disabled={paymentBusy} onClick={() => handleReceivingAccountToggle(a)}>{a.is_active ? "إيقاف الحساب" : "تفعيل الحساب"}</button></article>)}
+          </section>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "transfer-notify" && (
+          <section>
+            <div className="section-head"><h2>إشعار تحويل</h2><p className="muted">إرسال بيانات التحويل للمراجعة لا يعني تأكيد استلام المبلغ.</p></div>
+            {!authUser ? <div className="warning">سجّل الدخول أولاً لعرض حسابات الاستقبال وإرسال إشعار التحويل.</div> : <>
+            <form className="panel" onSubmit={handleTransferSubmit}>
+              <div className="field"><label>حساب الاستقبال</label><select value={transferDraft.paymentAccountId} onChange={(e) => setTransferDraft(v => ({...v,paymentAccountId:e.target.value}))} required><option value="">اختر حساباً نشطاً</option>{receivingAccounts.map(a => <option key={a.id} value={a.id}>{a.bank_name} — {a.account_holder} — {a.account_number}</option>)}</select></div>
+              <div className="formgrid">
+                <div className="field"><label>اسم المحوّل</label><input value={transferDraft.senderName} onChange={(e) => setTransferDraft(v => ({...v,senderName:e.target.value}))} required /></div>
+                <div className="field"><label>المبلغ</label><input type="number" min="0.01" step="0.01" value={transferDraft.amount} onChange={(e) => setTransferDraft(v => ({...v,amount:e.target.value}))} required /></div>
+                <div className="field"><label>مرجع التحويل</label><input value={transferDraft.transferReference} onChange={(e) => setTransferDraft(v => ({...v,transferReference:e.target.value}))} required /></div>
+              </div>
+              <div className="field"><label>ملاحظات</label><textarea value={transferDraft.note} onChange={(e) => setTransferDraft(v => ({...v,note:e.target.value}))} /></div>
+              <button className="btn goldbtn" disabled={paymentBusy || !receivingAccounts.length}>{paymentBusy ? "جارٍ الإرسال..." : "إرسال إشعار التحويل"}</button>
+            </form>
+            <h3>إشعاراتي السابقة</h3>
+            {myTransferRows.map(x => <article className="panel request" key={x.id}><p>المبلغ: {money(x.amount)} · المرجع: {x.transfer_reference}</p><p>الحالة: {x.status === "pending" ? "قيد المراجعة" : x.status === "verified" ? "تم التحقق" : "مرفوض"}</p><p>{x.admin_note || ""}</p></article>)}
+            </>}
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && activeTab === "transfer-review" && (
+          <section>
+            <div className="section-head"><h2>مراجعة إشعارات التحويل</h2><p className="muted">لا تعتمد أي إشعار إلا بعد التحقق من كشف الحساب أو القناة المصرفية.</p></div>
+            {!transferReviewRows.length && <div className="empty">لا توجد إشعارات تحويل.</div>}
+            {transferReviewRows.map(x => <article className="panel request" key={x.id}><h3>{x.sender_name} — {money(x.amount)}</h3><p>مرجع التحويل: {x.transfer_reference}</p><p>ملاحظة العميل: {x.customer_note || "—"}</p><div className="actions"><button className="btn goldbtn" disabled={paymentBusy} onClick={() => handleTransferReview(x.id,"verified")}>تم التحقق من الاستلام</button><button className="btn light" disabled={paymentBusy} onClick={() => handleTransferReview(x.id,"rejected")}>رفض</button></div></article>)}
+          </section>
+        )}
+
       </main>
 
       <footer className="footer">
