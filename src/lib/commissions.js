@@ -95,3 +95,25 @@ export async function addCommissionPayment(agreement, amount, evidence) {
     date: data.created_at,
   };
 }
+
+
+export async function updateCommissionAgreement(existingAgreement, agreement) {
+  const client = requireSupabase();
+  if (!existingAgreement?.agreementId) {
+    throw new Error("اتفاق العمولة غير مرتبط بسجل الخادم.");
+  }
+  const { data: userData, error: userError } = await client.auth.getUser();
+  if (userError) throw userError;
+  if (!userData.user) throw new Error("سجّل الدخول بحساب الإدارة أولاً.");
+
+  const { data, error } = await client.rpc("engaz_update_commission_agreement", {
+    p_agreement_id: existingAgreement.agreementId,
+    p_provider_name: agreement.providerName,
+    p_calculation_type: agreement.type,
+    p_service_value: agreement.type === "نسبة مئوية" ? agreement.serviceValue : 0,
+    p_rate: agreement.type === "نسبة مئوية" ? agreement.rate : 0,
+    p_amount: agreement.amount,
+  });
+  if (error) throw error;
+  return data;
+}
