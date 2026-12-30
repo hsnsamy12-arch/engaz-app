@@ -41,11 +41,44 @@ create table if not exists public.marketplace_listings (
       and vehicle_model is null
       and vehicle_year is null)
   ),
+  constraint marketplace_approved_requires_approval check (
+    status <> 'approved' or (approved_by is not null and approved_at is not null)
+  ),
   constraint marketplace_published_requires_approval check (
     status <> 'published'
     or (approved_by is not null and approved_at is not null and published_at is not null)
   )
 );
+
+
+-- Approval and publication are deliberately separate transitions.
+-- A pending listing cannot jump directly to published, even in an admin update.
+create or replace function public.enforce_marketplace_review_transition()
+returns trigger
+language plpgsql
+set search_path = pg_catalog, public
+as $
+begin
+  new.updated_at := now();
+
+  if new.status = 'approved' then
+    new.approved_by := coalesce(new.approved_by, auth.uid());
+    new.approved_at := coalesce(new.approved_at, now());
+  elsif new.status = 'published' then
+    if tg_op = 'UPDATE' and old.status <> 'approved' then
+      raise exception 'A listing must be approved in a separate step before publication';
+    end if;
+    new.published_at := coalesce(new.published_at, now());
+  end if;
+
+  return new;
+end;
+$;
+
+drop trigger if exists marketplace_review_transition_guard on public.marketplace_listings;
+create trigger marketplace_review_transition_guard
+before update on public.marketplace_listings
+for each row execute function public.enforce_marketplace_review_transition();
 
 create index if not exists marketplace_listings_owner_idx
   on public.marketplace_listings(created_by, created_at desc);
