@@ -206,16 +206,19 @@ export default function Marketplace() {
     }
     try {
       const saved = await createMarketplaceListing(record);
+      const listing = saved.listing;
       setRemoteListings((current) => [{
-        id: saved.id,
-        listing_type: saved.listing_type,
-        title: saved.title,
-        city: saved.city,
-        status: saved.status,
-        created_at: saved.created_at,
+        id: listing.id,
+        listing_type: listing.listing_type,
+        title: listing.title,
+        city: listing.city,
+        status: listing.status,
+        created_at: listing.created_at,
       }, ...current]);
       setForm({ ...initialForm, kind, city: "الدامر" });
-      setNotice("وصل إعلانك إلى خوادم إنجاز بنجاح، وهو الآن قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر.");
+      setNotice(saved.contactSaved
+        ? "وصل إعلانك إلى خوادم إنجاز بنجاح، وبيانات التواصل محفوظة في سجل خاص. الإعلان قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر."
+        : "تم حفظ الإعلان وهو قيد المراجعة، لكن تعذر حفظ وسيلة التواصل الخاصة. يمكنك إرسالها لاحقاً لفريق المراجعة.");
     } catch (error) {
       setNotice(error.message || "تعذر إرسال الإعلان إلى إنجاز.");
     }
