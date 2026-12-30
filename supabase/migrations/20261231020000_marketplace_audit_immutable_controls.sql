@@ -85,6 +85,7 @@ declare
   v_event text;
   v_reason text;
   v_material_change boolean := false;
+  v_before jsonb;
 begin
   v_role := public.current_user_role();
 
@@ -98,7 +99,7 @@ begin
        or new.published_at is not null then
       raise exception 'New listings must start in pending_review';
     end if;
-    new.created_at := coalesce(new.created_at, clock_timestamp());
+    new.created_at := clock_timestamp();
     new.updated_at := clock_timestamp();
     new.is_archived := false;
     new.archived_at := null;
@@ -197,20 +198,28 @@ begin
       raise exception 'Archive metadata can only change through archive/restore';
     end if;
 
-    if new.approved_by is distinct from old.approved_by
-       and new.status not in ('approved','published')
-       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
-      raise exception 'Approval metadata is controlled by the review transition';
-    end if;
-    if new.approved_at is distinct from old.approved_at
-       and new.status not in ('approved','published')
-       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
+    if (new.approved_by is distinct from old.approved_by
+        or new.approved_at is distinct from old.approved_at)
+       and not (
+         (old.status <> 'approved' and new.status = 'approved')
+         or (new.status = 'pending_review' and old.status in ('approved','published','rejected'))
+       ) then
       raise exception 'Approval metadata is controlled by the review transition';
     end if;
     if new.published_at is distinct from old.published_at
-       and new.status <> 'published'
-       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
+       and not (
+         (old.status = 'approved' and new.status = 'published')
+         or (new.status = 'pending_review' and old.status in ('approved','published','rejected'))
+       ) then
       raise exception 'Publication timestamp is controlled by the publication transition';
+    end if;
+    if old.status = 'rejected' and new.status = 'rejected'
+       and new.rejection_reason is distinct from old.rejection_reason then
+      raise exception 'A rejection reason is immutable; resubmit the listing for a new review';
+    end if;
+    if new.archive_reason is distinct from old.archive_reason
+       and new.is_archived is not distinct from old.is_archived then
+      raise exception 'Archive reason can only change during archive or restoration';
     end if;
 
     new.updated_at := clock_timestamp();
@@ -227,6 +236,12 @@ begin
     new.status := case when new.status = 'published' then 'approved' else new.status end;
   end if;
 
+  if tg_op = 'UPDATE' then
+    v_before := to_jsonb(old);
+  else
+    v_before := null;
+  end if;
+
   insert into public.marketplace_listing_events
     (listing_id, actor_user_id, actor_role, event_type, from_status, to_status,
      reason, details)
@@ -234,9 +249,7 @@ begin
     (new.id, auth.uid(), coalesce(v_role, 'unknown'), v_event,
      case when tg_op = 'UPDATE' then old.status else null end,
      new.status, v_reason,
-     jsonb_build_object('is_archived', new.is_archived,
-                        'title', new.title,
-                        'listing_type', new.listing_type));
+     jsonb_build_object('before', v_before, 'after', to_jsonb(new)));
 
   return new;
 end;
@@ -271,6 +284,9 @@ begin
   end if;
 
   if tg_op = 'UPDATE' then
+    if old.is_removed then
+      raise exception 'Removed media records are immutable';
+    end if;
     if new.id is distinct from old.id
        or new.listing_id is distinct from old.listing_id
        or new.storage_path is distinct from old.storage_path
@@ -292,11 +308,19 @@ begin
         (new.listing_id, auth.uid(), coalesce(public.current_user_role(),'unknown'),
          'media_removed', v_listing.status, v_listing.status, new.removal_reason,
          jsonb_build_object('media_id',new.id,'storage_path',new.storage_path));
-    elsif not new.is_removed and old.is_removed then
-      raise exception 'Removed media records cannot be reactivated; upload a new media record';
+    elsif not new.is_removed and (
+      new.removed_at is distinct from old.removed_at
+      or new.removed_by is distinct from old.removed_by
+      or new.removal_reason is distinct from old.removal_reason
+    ) then
+      raise exception 'Media removal metadata is controlled by the removal transition';
     end if;
   else
     new.is_removed := false;
+    new.created_at := clock_timestamp();
+    new.removed_at := null;
+    new.removed_by := null;
+    new.removal_reason := null;
     insert into public.marketplace_listing_events
       (listing_id, actor_user_id, actor_role, event_type, from_status, to_status, details)
     values
