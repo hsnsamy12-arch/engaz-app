@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import Marketplace from "./Marketplace.jsx";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -599,6 +600,7 @@ function App() {
 
   const customerNav = [
     ["home", "الرئيسية"],
+    ["marketplace", "السوق"],
     ["services", "الخدمات"],
     ["opportunities", "فرص العمل"],
     ["skills", "المهارات والإبداع"],
@@ -1323,6 +1325,10 @@ textarea {
           <div className="notice" role="status">
             {notice}
           </div>
+        )}
+
+        {role === USER_ROLES.CUSTOMER && activeTab === "marketplace" && (
+          <Marketplace />
         )}
 
         {role === USER_ROLES.CUSTOMER && activeTab === "home" && (
