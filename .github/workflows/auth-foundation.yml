@@ -1,0 +1,42 @@
+name: Validate Supabase auth foundation
+
+on:
+  push:
+    branches:
+      - feat/supabase-auth-foundation
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'package.json'
+      - 'package-lock.json'
+      - 'src/**'
+      - 'main.jsx'
+      - 'docs/supabase-auth-foundation.md'
+      - '.env.example'
+      - '.github/workflows/auth-foundation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.head_ref || github.ref_name }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Clean install
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Build web application
+        run: npm run build
+

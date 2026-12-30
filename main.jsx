@@ -1,6 +1,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { isSupabaseConfigured, supabase } from "./src/lib/supabaseClient.js";
 
 const USER_ROLES = {
   CUSTOMER: "customer",
@@ -143,11 +144,60 @@ function App() {
   const [search, setSearch] = useState("");
   const [trackingPhone, setTrackingPhone] = useState("");
   const [notice, setNotice] = useState("");
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authUser, setAuthUser] = useState(null);
+  const [authRole, setAuthRole] = useState(null);
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
 
   const [agreementForm, setAgreementForm] = useState(initialAgreement);
   const [paymentRequestId, setPaymentRequestId] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentEvidence, setPaymentEvidence] = useState("");
+
+  useEffect(() => {
+    if (!supabase) return undefined;
+    let active = true;
+    const applySession = async (session) => {
+      if (!active) return;
+      const user = session?.user || null;
+      setAuthUser(user);
+      if (!user) {
+        setAuthRole(null);
+        setRole(USER_ROLES.CUSTOMER);
+        if (active) setActiveTab("home");
+        return;
+      }
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("role")
+        .eq("id", user.id)
+        .maybeSingle();
+      if (!active) return;
+      const verifiedRole = !error && data?.role ? data.role : null;
+      setAuthRole(verifiedRole);
+      if (verifiedRole === "admin" || verifiedRole === "deputy_admin") {
+        setRole(USER_ROLES.ADMIN);
+        setActiveTab("dashboard");
+        setShowAdminLogin(false);
+      } else {
+        setRole(USER_ROLES.CUSTOMER);
+        setActiveTab("home");
+        if (user) setNotice("تم تسجيل الدخول، لكن هذا الحساب لا يملك صلاحية الإدارة.");
+      }
+    };
+    supabase.auth.getSession().then(({ data }) => applySession(data?.session));
+    const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Let Supabase finish its auth event before querying the profiles table.
+      Promise.resolve().then(() => applySession(session));
+    });
+    return () => {
+      active = false;
+      authListener.subscription.unsubscribe();
+    };
+  }, []);
 
   useEffect(() => {
     try {
@@ -205,7 +255,90 @@ function App() {
     }
   }
 
+  async function handleAdminSignIn(event) {
+    event.preventDefault();
+    if (!isSupabaseConfigured || !supabase) {
+      showNotice("إعدادات Supabase غير مكتملة. أضف متغيرات البيئة المطلوبة أولاً.");
+      return;
+    }
+    if (!authEmail.trim() || !authPassword) {
+      showNotice("أدخل البريد الإلكتروني وكلمة المرور.");
+      return;
+    }
+    setAuthLoading(true);
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: authEmail.trim(),
+      password: authPassword,
+    });
+    if (error) {
+      showNotice("تعذر تسجيل الدخول. تحقق من البريد وكلمة المرور ثم حاول مجدداً.");
+      setAuthLoading(false);
+      return;
+    }
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", data.user.id)
+      .maybeSingle();
+    if (profileError || !["admin", "deputy_admin"].includes(profile?.role)) {
+      await supabase.auth.signOut();
+      setAuthUser(null);
+      setAuthRole(null);
+      setRole(USER_ROLES.CUSTOMER);
+      showNotice("هذا الحساب غير مخوّل لدخول لوحة الإدارة.");
+      setAuthLoading(false);
+      return;
+    }
+    setAuthUser(data.user);
+    setAuthRole(profile.role);
+    setRole(USER_ROLES.ADMIN);
+    setActiveTab("dashboard");
+    setShowAdminLogin(false);
+    setAuthPassword("");
+    setNotice("تم تسجيل الدخول بنجاح.");
+    setAuthLoading(false);
+  }
+
+  async function handlePasswordReset(event) {
+    event.preventDefault();
+    if (!supabase || !isSupabaseConfigured) {
+      showNotice("إعدادات Supabase غير مكتملة.");
+      return;
+    }
+    if (!authEmail.trim()) {
+      showNotice("أدخل بريدك الإلكتروني أولاً.");
+      return;
+    }
+    setAuthLoading(true);
+    const redirectTo = typeof window !== "undefined" ? window.location.origin : undefined;
+    const { error } = await supabase.auth.resetPasswordForEmail(authEmail.trim(), { redirectTo });
+    setAuthLoading(false);
+    if (error) showNotice("تعذر إرسال رابط الاستعادة. راجع إعدادات البريد في Supabase.");
+    else showNotice("إذا كان البريد مسجلاً، فستصلك رسالة لاستعادة كلمة المرور.");
+  }
+
+  async function handleSignOut() {
+    if (supabase) await supabase.auth.signOut();
+    setAuthUser(null);
+    setAuthRole(null);
+    setRole(USER_ROLES.CUSTOMER);
+    setActiveTab("home");
+    setShowAdminLogin(false);
+    setNotice("تم تسجيل الخروج.");
+  }
+
   function switchRole(nextRole) {
+    if (nextRole === USER_ROLES.ADMIN) {
+      if (authUser && ["admin", "deputy_admin"].includes(authRole)) {
+        setRole(USER_ROLES.ADMIN);
+        setActiveTab("dashboard");
+      } else {
+        setShowAdminLogin(true);
+        setResetMode(false);
+      }
+      setNotice("");
+      return;
+    }
     setRole(nextRole);
     setNotice("");
     setSearch("");
@@ -1122,6 +1255,9 @@ textarea {
   box-shadow: var(--shadow);
 }
 
+.auth-panel { max-width: 620px; margin: 22px auto; }
+.auth-session { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+
 .empty {
   padding: 30px 18px;
   text-align: center;
@@ -1294,7 +1430,7 @@ textarea {
               مقدم الخدمة
             </button>
             <button
-              className={role === USER_ROLES.ADMIN ? "selected" : ""}
+              className={role === USER_ROLES.ADMIN || showAdminLogin ? "selected" : ""}
               onClick={() => switchRole(USER_ROLES.ADMIN)}
             >
               دخول الإدارة
@@ -1322,6 +1458,48 @@ textarea {
         {notice && (
           <div className="notice" role="status">
             {notice}
+          </div>
+        )}
+
+        {showAdminLogin && role !== USER_ROLES.ADMIN && (
+          <section className="panel auth-panel">
+            <div className="section-head">
+              <h2>{resetMode ? "استعادة كلمة المرور" : "دخول إدارة إنجاز"}</h2>
+              <p className="muted">الدخول متاح للحسابات التي تحمل صلاحية admin أو deputy_admin في ملف المستخدم.</p>
+            </div>
+            {!isSupabaseConfigured && (
+              <div className="warning">إعدادات الاتصال غير مكتملة. يلزم ضبط VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY في بيئة البناء.</div>
+            )}
+            <form onSubmit={resetMode ? handlePasswordReset : handleAdminSignIn}>
+              <div className="field">
+                <label htmlFor="admin-email">البريد الإلكتروني</label>
+                <input id="admin-email" type="email" autoComplete="username" value={authEmail} onChange={(e) => setAuthEmail(e.target.value)} required />
+              </div>
+              {!resetMode && (
+                <div className="field">
+                  <label htmlFor="admin-password">كلمة المرور</label>
+                  <input id="admin-password" type="password" autoComplete="current-password" value={authPassword} onChange={(e) => setAuthPassword(e.target.value)} required />
+                </div>
+              )}
+              <div className="actions">
+                <button className="btn goldbtn" type="submit" disabled={authLoading || !isSupabaseConfigured}>
+                  {authLoading ? "جارٍ التحقق..." : resetMode ? "إرسال رابط الاستعادة" : "تسجيل الدخول"}
+                </button>
+                <button className="btn" type="button" onClick={() => { setResetMode((value) => !value); setNotice(""); }}>
+                  {resetMode ? "العودة لتسجيل الدخول" : "نسيت كلمة المرور؟"}
+                </button>
+                <button className="btn" type="button" onClick={() => { setShowAdminLogin(false); setResetMode(false); setNotice(""); }}>
+                  إغلاق
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        {role === USER_ROLES.ADMIN && authUser && ["admin", "deputy_admin"].includes(authRole) && (
+          <div className="panel auth-session">
+            <span>جلسة إدارة موثقة: {authUser.email}</span>
+            <button className="btn" type="button" onClick={handleSignOut}>تسجيل الخروج</button>
           </div>
         )}
 
