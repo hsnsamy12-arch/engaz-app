@@ -276,8 +276,10 @@ begin
   where id = new.listing_id
   for key share;
 
-  if not found or v_listing.status <> 'pending_review' or v_listing.is_archived then
-    raise exception 'Media can only be attached to a pending, active listing';
+  if not found or v_listing.is_archived
+     or (tg_op = 'INSERT' and v_listing.status <> 'pending_review')
+     or (tg_op = 'UPDATE' and v_listing.status not in ('pending_review','approved','published')) then
+    raise exception 'Media changes are not allowed for this listing state';
   end if;
   if auth.uid() is null or new.uploaded_by <> auth.uid() then
     raise exception 'Media uploader must match the authenticated user';
