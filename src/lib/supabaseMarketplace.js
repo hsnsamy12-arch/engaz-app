@@ -108,7 +108,6 @@ export async function createMarketplaceListing(record) {
     title: record.title,
     city: record.city,
     price_text: record.price || null,
-    contact_text: record.contact || null,
     details: record.details,
     vehicle_make: record.kind === "vehicle" ? record.make : null,
     vehicle_model: record.kind === "vehicle" ? record.model : null,
@@ -126,7 +125,27 @@ export async function createMarketplaceListing(record) {
     headers: { Prefer: "return=representation" },
     body: row,
   });
-  return rows[0];
+  const listing = rows[0];
+  let contactSaved = !record.contact;
+  if (record.contact) {
+    try {
+      await request("/rest/v1/marketplace_listing_contacts", {
+        method: "POST",
+        token: session.access_token,
+        headers: { Prefer: "return=minimal" },
+        body: {
+          listing_id: listing.id,
+          contact_text: record.contact,
+          created_by: session.user.id,
+        },
+      });
+      contactSaved = true;
+    } catch {
+      // The listing remains pending review; report the partial save to the UI.
+      contactSaved = false;
+    }
+  }
+  return { listing, contactSaved };
 }
 
 export async function fetchMarketplaceListings() {
