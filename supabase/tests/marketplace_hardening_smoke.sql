@@ -26,6 +26,15 @@ begin
     and not tgisinternal;
   if v_count <> 1 then raise exception 'FAIL: append-only audit guard missing'; end if;
 
+  if position('tg_op = ''INSERT'' and new.uploaded_by <> auth.uid()' in
+       pg_get_functiondef('public.enforce_marketplace_media_hardening()'::regprocedure)) = 0 then
+    raise exception 'FAIL: media INSERT uploader binding is missing';
+  end if;
+  if position('auth.uid() is null or new.uploaded_by <> auth.uid()' in
+       pg_get_functiondef('public.enforce_marketplace_media_hardening()'::regprocedure)) > 0 then
+    raise exception 'FAIL: media UPDATE still incorrectly requires moderator to be original uploader';
+  end if;
+
   if has_table_privilege('authenticated','public.marketplace_listings','DELETE') then
     raise exception 'FAIL: authenticated retains listing DELETE privilege';
   end if;
