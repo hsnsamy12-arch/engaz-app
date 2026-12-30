@@ -107,9 +107,9 @@ alter table public.marketplace_listings enable row level security;
 alter table public.marketplace_listing_media enable row level security;
 
 grant select on public.marketplace_listings to anon, authenticated;
-grant insert, update, delete on public.marketplace_listings to authenticated;
+grant insert, update on public.marketplace_listings to authenticated;
 grant select on public.marketplace_listing_media to anon, authenticated;
-grant insert, delete on public.marketplace_listing_media to authenticated;
+grant insert on public.marketplace_listing_media to authenticated;
 
 -- Public visitors see published listings only.
 drop policy if exists marketplace_listings_public_read on public.marketplace_listings;
@@ -152,11 +152,7 @@ to authenticated
 using (public.current_user_role() in ('admin','deputy_admin'))
 with check (public.current_user_role() in ('admin','deputy_admin'));
 
-drop policy if exists marketplace_listings_admin_delete on public.marketplace_listings;
-create policy marketplace_listings_admin_delete
-on public.marketplace_listings for delete
-to authenticated
-using (public.current_user_role() in ('admin','deputy_admin'));
+-- Hard deletes are intentionally not granted; use audited soft-archive controls.
 
 -- Media metadata follows the visibility of its parent listing.
 drop policy if exists marketplace_media_public_read on public.marketplace_listing_media;
@@ -210,24 +206,8 @@ with check (
   and uploaded_by = (select auth.uid())
 );
 
-drop policy if exists marketplace_media_owner_delete on public.marketplace_listing_media;
-create policy marketplace_media_owner_delete
-on public.marketplace_listing_media for delete
-to authenticated
-using (
-  exists (
-    select 1 from public.marketplace_listings l
-    where l.id = listing_id
-      and l.created_by = (select auth.uid())
-      and l.status = 'pending_review'
-  )
-);
-
-drop policy if exists marketplace_media_admin_delete on public.marketplace_listing_media;
-create policy marketplace_media_admin_delete
-on public.marketplace_listing_media for delete
-to authenticated
-using (public.current_user_role() in ('admin','deputy_admin'));
+-- Media metadata is retained; removal is handled by audited soft-removal controls.
+-- Staff cannot hard-delete media metadata.
 
 -- Private bucket: images only, maximum 10 MiB per file.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -238,10 +218,28 @@ values (
   10485760,
   array['image/jpeg','image/png','image/webp']
 )
-on conflict (id) do update
-set public = false,
-    file_size_limit = excluded.file_size_limit,
-    allowed_mime_types = excluded.allowed_mime_types;
+on conflict (id) do nothing;
+
+-- Never overwrite an existing bucket's privacy or upload constraints silently.
+do $
+declare
+  b record;
+begin
+  select public, file_size_limit, allowed_mime_types
+    into b
+  from storage.buckets
+  where id = 'engaz-marketplace-media';
+
+  if not found then
+    raise exception 'Marketplace media bucket could not be verified';
+  end if;
+  if b.public is distinct from false
+     or b.file_size_limit is distinct from 10485760
+     or b.allowed_mime_types is distinct from array['image/jpeg','image/png','image/webp']::text[] then
+    raise exception 'Existing marketplace bucket settings differ; manual review is required. No settings were overwritten.';
+  end if;
+end
+$;
 
 -- Object paths must begin with the listing UUID: <listing-uuid>/<file-name>.
 drop policy if exists engaz_marketplace_media_object_read on storage.objects;
