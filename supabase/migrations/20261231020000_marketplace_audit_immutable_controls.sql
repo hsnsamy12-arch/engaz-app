@@ -36,7 +36,7 @@ create table if not exists public.marketplace_listing_events (
   event_type text not null check (event_type in (
     'submitted','approved','rejected','published','unpublished',
     'material_edit_submitted','archived','restored',
-    'media_added','media_removed'
+    'media_added','media_removed','listing_updated'
   )),
   from_status text,
   to_status text,
@@ -196,15 +196,18 @@ begin
     end if;
 
     if new.approved_by is distinct from old.approved_by
-       and new.status not in ('approved','published') then
+       and new.status not in ('approved','published')
+       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
       raise exception 'Approval metadata is controlled by the review transition';
     end if;
     if new.approved_at is distinct from old.approved_at
-       and new.status not in ('approved','published') then
+       and new.status not in ('approved','published')
+       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
       raise exception 'Approval metadata is controlled by the review transition';
     end if;
     if new.published_at is distinct from old.published_at
-       and new.status <> 'published' then
+       and new.status <> 'published'
+       and not (new.status = 'pending_review' and old.status in ('approved','published','rejected')) then
       raise exception 'Publication timestamp is controlled by the publication transition';
     end if;
 
@@ -213,6 +216,8 @@ begin
                          nullif(btrim(new.archive_reason), ''));
     if v_event is null and v_material_change then
       v_event := 'material_edit_submitted';
+    elsif v_event is null then
+      v_event := 'listing_updated';
     end if;
   end if;
 
@@ -334,7 +339,10 @@ create policy marketplace_media_admin_update
 on public.marketplace_listing_media for update
 to authenticated
 using (public.current_user_role() in ('admin','deputy_admin'))
-with check (uploaded_by = (select auth.uid()));
+with check (
+  uploaded_by = (select auth.uid())
+  or public.current_user_role() in ('admin','deputy_admin')
+);
 
 -- Require a metadata row before the corresponding Storage object can be uploaded.
 drop policy if exists engaz_marketplace_media_object_insert on storage.objects;
