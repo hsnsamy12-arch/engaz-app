@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - docs/current-implementation-status
+      - feat/engaz-experience-foundation
 
 permissions:
   contents: read
