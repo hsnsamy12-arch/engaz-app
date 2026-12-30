@@ -245,9 +245,26 @@ set public = false,
 
 -- Object paths must begin with the listing UUID: <listing-uuid>/<file-name>.
 drop policy if exists engaz_marketplace_media_object_read on storage.objects;
-create policy engaz_marketplace_media_object_read
+drop policy if exists engaz_marketplace_media_object_read_public on storage.objects;
+drop policy if exists engaz_marketplace_media_object_read_authenticated on storage.objects;
+
+-- Anonymous access is deliberately limited to images of published listings.
+create policy engaz_marketplace_media_object_read_public
 on storage.objects for select
-to anon, authenticated
+to anon
+using (
+  bucket_id = 'engaz-marketplace-media'
+  and exists (
+    select 1 from public.marketplace_listings l
+    where l.id::text = split_part(name, '/', 1)
+      and l.status = 'published'
+  )
+);
+
+-- Authenticated owners and approved staff can access private review images.
+create policy engaz_marketplace_media_object_read_authenticated
+on storage.objects for select
+to authenticated
 using (
   bucket_id = 'engaz-marketplace-media'
   and exists (
