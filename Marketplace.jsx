@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createMarketplaceListing, fetchMarketplaceListings, getCurrentSession, isSupabaseConfigured, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
 
 const MARKET_STORAGE_KEY = "engaz_marketplace_submissions_v1";
 
@@ -58,8 +59,30 @@ export default function Marketplace() {
   const [kind, setKind] = useState("vehicle");
   const [form, setForm] = useState(initialForm);
   const [submissions, setSubmissions] = useState(readMarketSubmissions);
+  const [remoteListings, setRemoteListings] = useState([]);
+  const [session, setSession] = useState(null);
+  const [authEmail, setAuthEmail] = useState("");
+  const [authPassword, setAuthPassword] = useState("");
+  const [authMode, setAuthMode] = useState("signin");
+  const [authBusy, setAuthBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!isSupabaseConfigured()) return;
+      try {
+        const current = await getCurrentSession();
+        if (!active) return;
+        setSession(current);
+        if (current) setRemoteListings(await fetchMarketplaceListings());
+      } catch (error) {
+        if (active) setNotice(error.message || "تعذر تحميل إعلانات السوق.");
+      }
+    })();
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     try {
@@ -91,7 +114,51 @@ export default function Marketplace() {
     setNotice("");
   }
 
-  function submitListing(event) {
+  async function handleAuth(event) {
+    event.preventDefault();
+    if (!isSupabaseConfigured()) {
+      setNotice("لم يتم إعداد VITE_SUPABASE_URL وVITE_SUPABASE_ANON_KEY في إعدادات البناء.");
+      return;
+    }
+    if (!authEmail.trim() || authPassword.length < 8) {
+      setNotice("أدخل بريداً إلكترونياً وكلمة مرور من 8 أحرف على الأقل.");
+      return;
+    }
+    setAuthBusy(true);
+    try {
+      if (authMode === "signup") {
+        const result = await signUpWithEmail(authEmail.trim(), authPassword);
+        if (result.access_token) {
+          const current = await getCurrentSession();
+          setSession(current);
+          setRemoteListings(await fetchMarketplaceListings());
+          setNotice("تم إنشاء الحساب وتسجيل الدخول بنجاح.");
+        } else {
+          setNotice("تم إنشاء الحساب. راجع بريدك الإلكتروني لتأكيده، ثم سجّل الدخول.");
+          setAuthMode("signin");
+        }
+      } else {
+        await signInWithEmail(authEmail.trim(), authPassword);
+        const current = await getCurrentSession();
+        setSession(current);
+        setRemoteListings(await fetchMarketplaceListings());
+        setNotice("تم تسجيل الدخول بنجاح.");
+      }
+    } catch (error) {
+      setNotice(error.message || "تعذر إكمال تسجيل الدخول.");
+    } finally {
+      setAuthBusy(false);
+    }
+  }
+
+  async function handleSignOut() {
+    await signOut();
+    setSession(null);
+    setRemoteListings([]);
+    setNotice("تم تسجيل الخروج من سوق إنجاز.");
+  }
+
+  async function submitListing(event) {
     event.preventDefault();
     const title = form.title.trim();
     const city = form.city.trim();
@@ -129,9 +196,29 @@ export default function Marketplace() {
       createdAt: new Date().toLocaleString("ar-SD"),
     };
 
-    setSubmissions((current) => [record, ...current]);
-    setForm({ ...initialForm, kind, city: "الدامر" });
-    setNotice("تم حفظ طلب الإضافة محلياً. لم يُنشر الإعلان ولم يُرسل إلى خوادم إنجاز.");
+    if (!isSupabaseConfigured()) {
+      setNotice("اتصال Supabase غير مهيأ بعد. لم نرسل بياناتك ولم نحفظ هذا الإعلان محلياً.");
+      return;
+    }
+    if (!session?.user?.id) {
+      setNotice("سجّل الدخول أو أنشئ حساباً أولاً قبل إرسال الإعلان.");
+      return;
+    }
+    try {
+      const saved = await createMarketplaceListing(record);
+      setRemoteListings((current) => [{
+        id: saved.id,
+        listing_type: saved.listing_type,
+        title: saved.title,
+        city: saved.city,
+        status: saved.status,
+        created_at: saved.created_at,
+      }, ...current]);
+      setForm({ ...initialForm, kind, city: "الدامر" });
+      setNotice("وصل إعلانك إلى خوادم إنجاز بنجاح، وهو الآن قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر.");
+    } catch (error) {
+      setNotice(error.message || "تعذر إرسال الإعلان إلى إنجاز.");
+    }
   }
 
   return (
@@ -148,6 +235,38 @@ export default function Marketplace() {
       </div>
 
       {notice && <div className="market-note" role="status">{notice}</div>}
+
+      <div className="market-note">
+        <strong>حالة الربط:</strong> {isSupabaseConfigured() ? "إعدادات Supabase موجودة." : "بانتظار إضافة إعدادات Supabase إلى بيئة البناء."}
+        {session?.user?.email ? <span> الحساب الحالي: {session.user.email}</span> : null}
+      </div>
+      {session?.user ? (
+        <div className="market-count">
+          <strong>تم توثيق حسابك عبر Supabase</strong>
+          <button type="button" onClick={handleSignOut}>تسجيل الخروج</button>
+        </div>
+      ) : (
+        <div className="panel">
+          <h3>{authMode === "signup" ? "إنشاء حساب جديد" : "تسجيل الدخول"}</h3>
+          <p className="muted">يلزم حساب موثق لإرسال إعلان إلى قائمة مراجعة إنجاز.</p>
+          <form onSubmit={handleAuth}>
+            <div className="market-grid">
+              <div className="market-field market-full">
+                <label htmlFor="market-auth-email">البريد الإلكتروني</label>
+                <input id="market-auth-email" type="email" autoComplete="email" value={authEmail} onChange={(event) => setAuthEmail(event.target.value)} required />
+              </div>
+              <div className="market-field market-full">
+                <label htmlFor="market-auth-password">كلمة المرور</label>
+                <input id="market-auth-password" type="password" autoComplete={authMode === "signup" ? "new-password" : "current-password"} minLength={8} value={authPassword} onChange={(event) => setAuthPassword(event.target.value)} required />
+              </div>
+            </div>
+            <button className="market-submit" type="submit" disabled={authBusy}>{authBusy ? "جارٍ التنفيذ..." : authMode === "signup" ? "إنشاء الحساب" : "تسجيل الدخول"}</button>
+          </form>
+          <button type="button" onClick={() => setAuthMode((value) => value === "signup" ? "signin" : "signup")}>
+            {authMode === "signup" ? "لديك حساب؟ تسجيل الدخول" : "مستخدم جديد؟ إنشاء حساب"}
+          </button>
+        </div>
+      )}
 
       <div className="panel">
         <h3>{kind === "vehicle" ? "طلب إضافة إعلان سيارة" : "طلب تسجيل محل تجاري"}</h3>
@@ -227,13 +346,21 @@ export default function Marketplace() {
       </div>
 
       <div className="market-count">
-        <strong>طلبات الإضافة المحفوظة في هذا المتصفح</strong>
-        <strong>{ownSubmissions.length}</strong>
+        <strong>طلباتك على الخادم والسجلات القديمة بهذا الجهاز</strong>
+        <strong>{remoteListings.length + ownSubmissions.length}</strong>
       </div>
       <div className="market-field">
         <label htmlFor="market-search">بحث في الطلبات المحفوظة بهذا المتصفح</label>
         <input id="market-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو المدينة أو الماركة" />
       </div>
+      {remoteListings.map((item) => (
+        <article className="market-submission" key={item.id}>
+          <h3>{item.title}</h3>
+          <span className="market-status">{item.status === "published" ? "منشور" : item.status === "approved" ? "معتمد" : item.status === "rejected" ? "مرفوض" : "قيد المراجعة"}</span>
+          <p>رقم الإعلان: {item.id} · المدينة: {item.city}</p>
+          <small>تاريخ الإرسال: {item.created_at ? new Date(item.created_at).toLocaleString("ar-SD") : "—"}</small>
+        </article>
+      ))}
       {ownSubmissions.length ? ownSubmissions.map((item) => (
         <article className="market-submission" key={item.id}>
           <h3>{item.title}</h3>
