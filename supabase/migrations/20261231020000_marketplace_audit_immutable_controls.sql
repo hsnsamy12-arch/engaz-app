@@ -281,7 +281,14 @@ begin
      or (tg_op = 'UPDATE' and v_listing.status not in ('pending_review','approved','published')) then
     raise exception 'Media changes are not allowed for this listing state';
   end if;
-  if auth.uid() is null or new.uploaded_by <> auth.uid() then
+  if auth.uid() is null then
+    raise exception 'An authenticated actor is required';
+  end if;
+
+  -- On insert, the authenticated user must be the uploader.
+  -- On update, retain the original uploader; an authorized moderator may
+  -- perform the audited soft-removal transition without impersonating them.
+  if tg_op = 'INSERT' and new.uploaded_by <> auth.uid() then
     raise exception 'Media uploader must match the authenticated user';
   end if;
 
