@@ -48,14 +48,14 @@ Still required:
 
 This is a source-level correction only, not proof that the runtime behavior passes.
 
-## Finding 4 — Current CI workflow will not validate this PR path (release blocker)
+## Finding 4 — CI branch coverage (source correction made; run evidence pending)
 
-The inspected `.github/workflows/marketplace-ci.yml` push trigger targets `feat/engaz-marketplace-mvp`, while the hardening branch is `fix/marketplace-audit-and-immutable-controls`. Its pull_request trigger targets only PRs whose base is `main`, while PR #30 targets `feat/marketplace-supabase-secure-schema`. Therefore this workflow does not cover the current PR #30 branch/base combination.
+The workflow initially targeted only pushes to `feat/engaz-marketplace-mvp` and pull requests based on `main`, so it did not cover PR #30's branch/base combination. Its source has now been updated to include pushes to `fix/marketplace-audit-and-immutable-controls` and pull requests based on `feat/marketplace-supabase-secure-schema`.
 
-Required correction:
-- Use appropriate pull_request branch filters or remove the restrictive base filter.
+Still required:
+- Confirm GitHub Actions actually starts for PR #30 after the workflow change.
 - Add explicit SQL lint/structural checks and disposable-database integration tests.
-- Ensure workflow execution is actually observed on PR #30; a workflow file existing in the repository is not evidence that it ran.
+- Inspect the resulting run and retain its commit SHA and conclusion; a workflow file change alone is not a passing CI result.
 
 ## Finding 5 — Base migration contains legacy broad staff role checks (authorization blocker)
 
