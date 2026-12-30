@@ -36,7 +36,7 @@ create table if not exists public.marketplace_listing_events (
   event_type text not null check (event_type in (
     'submitted','approved','rejected','published','unpublished',
     'material_edit_submitted','archived','restored',
-    'media_added','media_removed','listing_updated'
+    'media_added','media_removed','listing_updated','resubmitted'
   )),
   from_status text,
   to_status text,
@@ -167,7 +167,9 @@ begin
       new.approved_at := null;
       new.published_at := null;
       new.rejection_reason := null;
-      v_event := case when v_material_change then 'material_edit_submitted' else 'unpublished' end;
+      v_event := case when old.status = 'rejected' then 'resubmitted'
+                      when v_material_change then 'material_edit_submitted'
+                      else 'unpublished' end;
     end if;
 
     if new.is_archived is distinct from old.is_archived then
@@ -342,6 +344,56 @@ using (public.current_user_role() in ('admin','deputy_admin'))
 with check (
   uploaded_by = (select auth.uid())
   or public.current_user_role() in ('admin','deputy_admin')
+);
+
+-- Hide soft-removed media from public metadata and Storage reads.
+drop policy if exists marketplace_media_public_read on public.marketplace_listing_media;
+create policy marketplace_media_public_read
+on public.marketplace_listing_media for select
+to anon, authenticated
+using (
+  not is_removed
+  and exists (
+    select 1 from public.marketplace_listings l
+    where l.id = listing_id and l.status = 'published' and not l.is_archived
+  )
+);
+
+drop policy if exists engaz_marketplace_media_object_read_public on storage.objects;
+create policy engaz_marketplace_media_object_read_public
+on storage.objects for select
+to anon
+using (
+  bucket_id = 'engaz-marketplace-media'
+  and exists (
+    select 1
+    from public.marketplace_listing_media m
+    join public.marketplace_listings l on l.id = m.listing_id
+    where m.storage_path = name
+      and not m.is_removed
+      and l.status = 'published'
+      and not l.is_archived
+  )
+);
+
+drop policy if exists engaz_marketplace_media_object_read_authenticated on storage.objects;
+create policy engaz_marketplace_media_object_read_authenticated
+on storage.objects for select
+to authenticated
+using (
+  bucket_id = 'engaz-marketplace-media'
+  and exists (
+    select 1
+    from public.marketplace_listing_media m
+    join public.marketplace_listings l on l.id = m.listing_id
+    where m.storage_path = name
+      and not m.is_removed
+      and (
+        (l.status = 'published' and not l.is_archived)
+        or l.created_by = (select auth.uid())
+        or public.current_user_role() in ('admin','deputy_admin')
+      )
+  )
 );
 
 -- Require a metadata row before the corresponding Storage object can be uploaded.
