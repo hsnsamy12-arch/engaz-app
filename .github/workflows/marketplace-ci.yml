@@ -1,0 +1,33 @@
+name: Validate Engaz marketplace
+
+on:
+  push:
+    branches:
+      - feat/engaz-marketplace-mvp
+
+permissions:
+  contents: read
+
+concurrency:
+  group: marketplace-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout marketplace branch
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install locked dependencies
+        run: npm ci
+
+      - name: Build web application
+        run: npm run build
