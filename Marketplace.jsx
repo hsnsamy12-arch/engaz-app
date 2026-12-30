@@ -223,15 +223,15 @@ export default function Marketplace() {
       </div>
 
       <div className="market-note">
-        <strong>حماية وشفافية:</strong> الطلبات هنا تجريبية ومحفوظة محلياً على هذا الجهاز فقط، ولا تُنشر ولا تُرسل إلى الإدارة. لا توجد بعد مراجعة مركزية أو رفع صور أو تحقق من البائع. لا تعتبر المنصة جهة فحص أو ضمان لحالة المركبات أو جودة المنتجات.
+        <strong>حماية وشفافية:</strong> الطلبات هنا تجريبية ومحفوظة في مساحة التخزين المحلية لهذا المتصفح فقط، ولا تُنشر ولا تُرسل إلى الإدارة. قد يتمكن أي شخص يستخدم ملف المتصفح نفسه من الاطلاع عليها، بما في ذلك بيانات التواصل المدخلة؛ لذلك لا تُدخل معلومات حساسة. لا توجد بعد مراجعة مركزية أو رفع صور أو تحقق من البائع. لا تعتبر المنصة جهة فحص أو ضمان لحالة المركبات أو جودة المنتجات.
       </div>
 
       <div className="market-count">
-        <strong>طلبات الإضافة المحفوظة على هذا الجهاز</strong>
+        <strong>طلبات الإضافة المحفوظة في هذا المتصفح</strong>
         <strong>{ownSubmissions.length}</strong>
       </div>
       <div className="market-field">
-        <label htmlFor="market-search">بحث في طلباتك المحلية</label>
+        <label htmlFor="market-search">بحث في الطلبات المحفوظة بهذا المتصفح</label>
         <input id="market-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="ابحث بالاسم أو المدينة أو الماركة" />
       </div>
       {ownSubmissions.length ? ownSubmissions.map((item) => (
