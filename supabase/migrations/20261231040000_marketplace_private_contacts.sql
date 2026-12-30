@@ -64,9 +64,19 @@ from public.marketplace_listings
 where nullif(btrim(contact_text), '') is not null
 on conflict (listing_id) do nothing;
 
+-- The existing hardening trigger treats every listing update as a staff
+-- action. During this schema migration, temporarily disable only that trigger
+-- for the one-time legacy-column cleanup; the transaction restores it before
+-- commit, and the dedicated contact-column guard is installed immediately after.
+alter table public.marketplace_listings
+  disable trigger marketplace_listing_hardening_guard;
+
 update public.marketplace_listings
 set contact_text = null
 where contact_text is not null;
+
+alter table public.marketplace_listings
+  enable trigger marketplace_listing_hardening_guard;
 
 -- Prevent future clients from placing private contact data back on public rows.
 create or replace function public.prevent_marketplace_public_contact()
