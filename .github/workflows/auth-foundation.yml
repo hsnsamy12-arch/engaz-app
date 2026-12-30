@@ -11,6 +11,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - 'src/**'
+      - 'main.jsx'
+      - 'docs/supabase-auth-foundation.md'
       - '.env.example'
       - '.github/workflows/auth-foundation.yml'
 
