@@ -190,7 +190,8 @@ function App() {
     };
     supabase.auth.getSession().then(({ data }) => applySession(data?.session));
     const { data: authListener } = supabase.auth.onAuthStateChange((_event, session) => {
-      applySession(session);
+      // Let Supabase finish its auth event before querying the profiles table.
+      Promise.resolve().then(() => applySession(session));
     });
     return () => {
       active = false;
