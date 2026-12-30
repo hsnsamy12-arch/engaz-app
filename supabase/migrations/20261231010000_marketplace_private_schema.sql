@@ -57,7 +57,7 @@ create or replace function public.enforce_marketplace_review_transition()
 returns trigger
 language plpgsql
 set search_path = pg_catalog, public
-as $
+as $$
 begin
   new.updated_at := now();
 
@@ -73,7 +73,7 @@ begin
 
   return new;
 end;
-$;
+$$;
 
 drop trigger if exists marketplace_review_transition_guard on public.marketplace_listings;
 create trigger marketplace_review_transition_guard
