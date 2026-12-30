@@ -5,10 +5,12 @@ on:
     branches:
       - feat/engaz-marketplace-mvp
       - fix/marketplace-audit-and-immutable-controls
+      - feat/marketplace-supabase-auth-integration
   pull_request:
     branches:
       - main
       - feat/marketplace-supabase-secure-schema
+      - fix/marketplace-audit-and-immutable-controls
   workflow_dispatch:
 
 permissions:
