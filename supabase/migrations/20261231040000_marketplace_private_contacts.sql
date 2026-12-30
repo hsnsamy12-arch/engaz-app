@@ -19,7 +19,7 @@ create table if not exists public.marketplace_listing_contacts (
   listing_id uuid primary key
     references public.marketplace_listings(id) on delete restrict,
   contact_text text not null
-    check (char_length(btrim(contact_text)) between 3 and 160),
+    check (char_length(btrim(contact_text)) > 0),
   created_by uuid not null
     references auth.users(id) on delete restrict,
   created_at timestamptz not null default clock_timestamp()
