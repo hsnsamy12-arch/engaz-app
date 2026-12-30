@@ -30,6 +30,19 @@ The current UI supports email/password sign-up, sign-in, token refresh, and sign
 - Existing `engaz_marketplace_submissions_v1` browser data is retained locally and is not silently migrated or uploaded.
 - This phase does not yet upload listing photos. Image upload must be added only after validating Storage object policies against the exact media metadata row and testing customer/moderator access with real JWTs.
 
+## Private contact data
+
+The listing's contact field is stored separately in `public.marketplace_listing_contacts`, not in the publicly readable listing row. The private table has RLS policies for the listing owner and authorized `admin` / `deputy_admin` reviewers. Anonymous access is not granted. The migration copies any legacy contact values into the private table, clears the legacy `marketplace_listings.contact_text` column, and blocks future writes to that legacy column.
+
+Apply migrations in this order on a disposable project:
+
+1. `20261231010000_marketplace_private_schema.sql`
+2. `20261231020000_marketplace_audit_immutable_controls.sql`
+3. `20261231030000_marketplace_storage_no_hard_delete.sql`
+4. `20261231040000_marketplace_private_contacts.sql`
+
+The fourth migration must be tested with an anonymous JWT, an owner JWT, and authorized staff JWTs. Verify that anonymous users cannot select the private contact table; an owner can read only their own contact record; staff can read contact records for review; and attempts to write contact data to the legacy public column fail.
+
 ## Required verification before production
 
 1. Apply the reviewed marketplace migrations to a disposable Supabase project first.
