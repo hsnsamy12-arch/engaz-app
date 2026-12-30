@@ -35,17 +35,18 @@ Required work:
 - Add environment validation that fails safely without exposing keys.
 - Never include the Supabase service-role key in web or Android client bundles.
 
-## Finding 3 — Staff media soft-removal is blocked by the trigger (SQL defect)
+## Finding 3 — Staff media soft-removal trigger (source-level correction made; runtime verification pending)
 
-In `enforce_marketplace_media_hardening()`, the function requires `new.uploaded_by = auth.uid()` unconditionally, including UPDATE. The RLS policy permits admin/deputy updates for moderation, but the trigger then rejects a moderator removing media uploaded by a customer because the moderator is not the original uploader.
+The initial trigger required `new.uploaded_by = auth.uid()` unconditionally, which blocked a moderator from soft-removing customer-uploaded media. This source defect has now been corrected in the companion migration: INSERT binds the uploader to the authenticated user, while UPDATE preserves the original uploader metadata and allows the RLS-authorized moderator transition to be audited.
 
-Required correction:
-- On INSERT, require `uploaded_by = auth.uid()`.
-- On UPDATE, preserve `uploaded_by` and all immutable upload identity fields; permit a separately authorized moderator to set only the soft-removal transition and required reason.
-- Verify actor role/capability inside the trusted database path.
-- Add negative and positive role tests for owner removal, deputy removal, customer tampering, and repeated removal.
+A structural assertion was added to `supabase/tests/marketplace_hardening_smoke.sql` to detect regression of this guard.
 
-Do not simply allow any authenticated user to change removal fields.
+Still required:
+- Execute the migration and smoke test in a disposable Supabase project.
+- Run positive and negative role tests for owner removal, deputy removal, customer tampering, unauthorized users, and repeated removal.
+- Confirm the actual RLS policy and trigger behavior together under real JWT claims.
+
+This is a source-level correction only, not proof that the runtime behavior passes.
 
 ## Finding 4 — Current CI workflow will not validate this PR path (release blocker)
 
