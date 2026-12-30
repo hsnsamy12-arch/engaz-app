@@ -4,9 +4,11 @@ on:
   push:
     branches:
       - feat/engaz-marketplace-mvp
+      - fix/marketplace-audit-and-immutable-controls
   pull_request:
     branches:
       - main
+      - feat/marketplace-supabase-secure-schema
   workflow_dispatch:
 
 permissions:
