@@ -1,3 +1,6 @@
+[![Build Engaz Android APK](https://github.com/hsnsamy12-arch/engaz-app/actions/workflows/android.yml/badge.svg)](https://github.com/hsnsamy12-arch/engaz-app/actions/workflows/android.yml)
+[![Validate Engaz dependencies](https://github.com/hsnsamy12-arch/engaz-app/actions/workflows/validate-dependencies.yml/badge.svg)](https://github.com/hsnsamy12-arch/engaz-app/actions/workflows/validate-dependencies.yml)
+
 # إنجاز | ENGAZ
 
 **من السودان إلى العالم 🌍**
