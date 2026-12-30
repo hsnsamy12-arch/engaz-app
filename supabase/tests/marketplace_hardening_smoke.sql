@@ -57,6 +57,17 @@ begin
     and permissive='RESTRICTIVE';
   if v_count <> 1 then raise exception 'FAIL: restrictive object-delete guard missing'; end if;
 
+  select count(*) into v_count
+  from pg_policies
+  where schemaname='storage'
+    and tablename='objects'
+    and policyname in (
+      'engaz_marketplace_media_object_read_public',
+      'engaz_marketplace_media_object_read_authenticated',
+      'engaz_marketplace_media_object_insert'
+    );
+  if v_count <> 3 then raise exception 'FAIL: marketplace object read/insert policies missing'; end if;
+
   raise notice 'PASS: marketplace hardening structural smoke tests';
 end
 $$;
