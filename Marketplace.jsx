@@ -50,7 +50,8 @@ const styles = `
 .engaz-market .market-submission { border:1px solid #e1e7f0;border-right:4px solid #c69b45;border-radius:12px;padding:14px;margin:10px 0;background:#fff; }
 .engaz-market .market-submission h3 { margin:0 0 8px;color:#102b50; }
 .engaz-market .market-submission p { margin:5px 0;line-height:1.7;overflow-wrap:anywhere; }
-.engaz-market .market-photo-gallery { display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0; }\n.engaz-market .market-photo-gallery img { width:100%;height:120px;object-fit:cover;border-radius:10px;border:1px solid #d8e0ec;background:#f1f5f9; }
+.engaz-market .market-photo-gallery { display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:10px 0; }
+.engaz-market .market-photo-gallery img { width:100%;height:120px;object-fit:cover;border-radius:10px;border:1px solid #d8e0ec;background:#f1f5f9; }
 .engaz-market .market-status { display:inline-block;background:#fff2cf;color:#79530b;border-radius:20px;padding:4px 10px;font-size:12px;font-weight:700;margin:5px 0; }
 .engaz-market .market-empty { text-align:center;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:12px;padding:22px;color:#64748b;line-height:1.8; }
 @media(max-width:560px){.engaz-market .market-grid{grid-template-columns:1fr}.engaz-market .market-full{grid-column:auto}}
