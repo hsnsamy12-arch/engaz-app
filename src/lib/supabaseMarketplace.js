@@ -103,10 +103,10 @@ export async function saveMarketplaceContact(listingId, contactText) {
   if (!session?.user?.id || !session.access_token) {
     throw new Error("سجّل الدخول أولاً لحفظ وسيلة التواصل الخاصة.");
   }
-  await request("/rest/v1/marketplace_listing_contacts", {
+  await request("/rest/v1/marketplace_listing_contacts?on_conflict=listing_id", {
     method: "POST",
     token: session.access_token,
-    headers: { Prefer: "return=minimal" },
+    headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
     body: {
       listing_id: listingId,
       contact_text: contactText,
