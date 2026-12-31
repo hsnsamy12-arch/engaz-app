@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createMarketplaceListing, fetchMarketplaceListings, fetchPublishedMarketplaceListings, getCurrentSession, isSupabaseConfigured, saveMarketplaceContact, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
+import { createMarketplaceListing, fetchMarketplaceListings, fetchPublishedMarketplaceListings, getCurrentSession, isSupabaseConfigured, saveMarketplaceContact, signInWithEmail, signOut, signUpWithEmail, uploadMarketplaceListingMedia } from "./src/lib/supabaseMarketplace.js";
 
 const MARKET_STORAGE_KEY = "engaz_marketplace_submissions_v1";
 
@@ -68,7 +68,7 @@ export default function Marketplace() {
   const [authMode, setAuthMode] = useState("signin");
   const [authBusy, setAuthBusy] = useState(false);
   const [pendingContactRetry, setPendingContactRetry] = useState(null);
-  const [contactRetryBusy, setContactRetryBusy] = useState(false);
+  const [contactRetryBusy, setContactRetryBusy] = useState(false);\n  const [selectedMedia, setSelectedMedia] = useState([]);\n  const [pendingMediaRetry, setPendingMediaRetry] = useState(null);\n  const [mediaBusy, setMediaBusy] = useState(false);\n  const [listingBusy, setListingBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -196,6 +196,28 @@ export default function Marketplace() {
     }
   }
 
+  async function retryMarketplaceMedia() {
+    if (!pendingMediaRetry) return;
+    setMediaBusy(true);
+    try {
+      const result = await uploadMarketplaceListingMedia(
+        pendingMediaRetry.listingId,
+        pendingMediaRetry.files,
+      );
+      if (result.failedFiles.length) {
+        setPendingMediaRetry({ ...pendingMediaRetry, files: result.failedFiles });
+        setNotice(`تم رفع ${result.uploaded} صورة، وما زالت ${result.failedFiles.length} صورة تحتاج إعادة المحاولة.`);
+      } else {
+        setPendingMediaRetry(null);
+        setNotice(`اكتمل رفع ${result.uploaded} صورة إلى التخزين الخاص. الصور لا تظهر للعامة قبل اعتماد الإعلان ونشره.`);
+      }
+    } catch (error) {
+      setNotice(error.message || "تعذرت إعادة محاولة رفع الصور.");
+    } finally {
+      setMediaBusy(false);
+    }
+  }
+
   async function submitListing(event) {
     event.preventDefault();
     const title = form.title.trim();
@@ -234,6 +256,15 @@ export default function Marketplace() {
       createdAt: new Date().toLocaleString("ar-SD"),
     };
 
+    if (selectedMedia.length > 5) {
+      setNotice("يمكن إرفاق خمس صور كحد أقصى للإعلان.");
+      return;
+    }
+    if (selectedMedia.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)) {
+      setNotice("اختر صور JPG أو PNG أو WEBP، على ألا يتجاوز حجم الصورة 10 ميجابايت.");
+      return;
+    }
+
     if (!isSupabaseConfigured()) {
       setNotice("اتصال Supabase غير مهيأ بعد. لم نرسل بياناتك ولم نحفظ هذا الإعلان محلياً.");
       return;
@@ -242,6 +273,7 @@ export default function Marketplace() {
       setNotice("سجّل الدخول أو أنشئ حساباً أولاً قبل إرسال الإعلان.");
       return;
     }
+    setListingBusy(true);
     try {
       const saved = await createMarketplaceListing(record);
       const listing = saved.listing;
@@ -257,11 +289,33 @@ export default function Marketplace() {
       setPendingContactRetry(!saved.contactSaved && record.contact
         ? { listingId: listing.id, contactText: record.contact }
         : null);
-      setNotice(saved.contactSaved
+      setSelectedMedia([]);
+      let mediaMessage = "";
+      if (selectedMedia.length) {
+        setMediaBusy(true);
+        try {
+          const mediaResult = await uploadMarketplaceListingMedia(listing.id, selectedMedia);
+          if (mediaResult.failedFiles.length) {
+            setPendingMediaRetry({ listingId: listing.id, files: mediaResult.failedFiles });
+            mediaMessage = ` تم رفع ${mediaResult.uploaded} صورة، وتعذر رفع ${mediaResult.failedFiles.length} صورة؛ يمكنك إعادة المحاولة.`;
+          } else {
+            mediaMessage = ` تم رفع ${mediaResult.uploaded} صورة إلى التخزين الخاص.`;
+          }
+        } catch (mediaError) {
+          setPendingMediaRetry({ listingId: listing.id, files: selectedMedia });
+          mediaMessage = ` تم حفظ الإعلان، لكن رفع الصور تعثر: ${mediaError.message || "خطأ غير معروف"}.`;
+        } finally {
+          setMediaBusy(false);
+        }
+      }
+      setNotice((saved.contactSaved
         ? "وصل إعلانك إلى خوادم إنجاز بنجاح، وبيانات التواصل محفوظة في سجل خاص. الإعلان قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر."
-        : "تم حفظ الإعلان، لكن تعذر حفظ وسيلة التواصل الخاصة. استخدم زر إعادة المحاولة أدناه؛ لن نكرر إنشاء الإعلان.");
+        : "تم حفظ الإعلان، لكن تعذر حفظ وسيلة التواصل الخاصة. استخدم زر إعادة المحاولة أدناه؛ لن نكرر إنشاء الإعلان.")
+        + mediaMessage);
     } catch (error) {
       setNotice(error.message || "تعذر إرسال الإعلان إلى إنجاز.");
+    } finally {
+      setListingBusy(false);
     }
   }
 
@@ -320,6 +374,16 @@ export default function Marketplace() {
           <p>احتفظنا بها مؤقتاً في هذه الشاشة. أعد المحاولة لحفظها في السجل الخاص للإعلان رقم {pendingContactRetry.listingId}.</p>
           <button type="button" onClick={retryPrivateContact} disabled={contactRetryBusy}>
             {contactRetryBusy ? "جارٍ إعادة المحاولة..." : "إعادة حفظ وسيلة التواصل"}
+          </button>
+        </div>
+      )}
+
+      {pendingMediaRetry && (
+        <div className="market-note">
+          <strong>هناك صور لم يكتمل رفعها.</strong>
+          <p>الإعلان رقم {pendingMediaRetry.listingId} محفوظ وقيد المراجعة. أعد محاولة رفع الصور المتبقية.</p>
+          <button type="button" onClick={retryMarketplaceMedia} disabled={mediaBusy}>
+            {mediaBusy ? "جارٍ رفع الصور..." : `إعادة رفع ${pendingMediaRetry.files.length} صورة`}
           </button>
         </div>
       )}
@@ -421,11 +485,39 @@ export default function Marketplace() {
               <input id="market-contact" name="contact" value={form.contact} onChange={updateField} maxLength={40} placeholder="لن تظهر للعامة في هذه النسخة" />
             </div>
             <div className="market-field market-full">
+              <label htmlFor="market-media">صور الإعلان (اختياري)</label>
+              <input
+                id="market-media"
+                key={selectedMedia.length ? "media-selected" : "media-empty"}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
+                onChange={(event) => {
+                  const files = Array.from(event.target.files || []);
+                  if (files.length > 5) {
+                    setNotice("يمكن إرفاق خمس صور كحد أقصى.");
+                    setSelectedMedia([]);
+                    event.target.value = "";
+                    return;
+                  }
+                  if (files.some((file) => !["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 10 * 1024 * 1024)) {
+                    setNotice("اختر صور JPG أو PNG أو WEBP، بحجم لا يتجاوز 10 ميجابايت للصورة.");
+                    setSelectedMedia([]);
+                    event.target.value = "";
+                    return;
+                  }
+                  setSelectedMedia(files);
+                  setNotice("");
+                }}
+              />
+              <small>{selectedMedia.length ? `تم اختيار ${selectedMedia.length} صورة. ستبقى خاصة حتى اعتماد الإعلان ونشره.` : "حتى 5 صور؛ JPG أو PNG أو WEBP؛ 10 ميجابايت كحد أقصى للصورة."}</small>
+            </div>
+            <div className="market-field market-full">
               <label htmlFor="market-details">التفاصيل</label>
               <textarea id="market-details" name="details" value={form.details} onChange={updateField} maxLength={1200} required placeholder="أضف المعلومات التي تساعد فريق المراجعة على فهم الإعلان..." />
             </div>
           </div>
-          <button className="market-submit" type="submit">حفظ طلب الإضافة</button>
+          <button className="market-submit" type="submit" disabled={listingBusy || mediaBusy}>{listingBusy ? "جارٍ حفظ الإعلان..." : mediaBusy ? "جارٍ رفع الصور..." : "حفظ طلب الإضافة"}</button>
         </form>
       </div>
 
