@@ -72,6 +72,12 @@ const contact = await api("/rest/v1/marketplace_listing_contacts", tokens.a, {
 });
 assert.equal(contact.response.ok, true, `Customer A could not store private contact: ${JSON.stringify(contact.data)}`);
 passed("customer A creates a pending listing and private contact");
+const bListing = await createListing(tokens.b);
+
+const aListingRead = await api(`/rest/v1/marketplace_listings?id=eq.${bListing.id}&select=id`, tokens.a);
+assert.equal(aListingRead.response.ok, true);
+assert.equal(aListingRead.data.length, 0, "Customer A must not read B's pending listing");
+passed("customer A cannot read customer B's pending listing");
 
 const bListingRead = await api(`/rest/v1/marketplace_listings?id=eq.${aListing.id}&select=id`, tokens.b);
 assert.equal(bListingRead.response.ok, true);
@@ -87,6 +93,10 @@ const bContactRead = await api(`/rest/v1/marketplace_listing_contacts?listing_id
 assert.equal(bContactRead.response.ok, true);
 assert.equal(bContactRead.data.length, 0, "Customer B must not read A's private contact");
 passed("customer B cannot read customer A's private contact");
+const anonContactRead = await api(`/rest/v1/marketplace_listing_contacts?listing_id=eq.${aListing.id}&select=listing_id`, null);
+assert.equal(anonContactRead.response.ok, true);
+assert.equal(anonContactRead.data.length, 0, "Anonymous users must not read private contacts");
+passed("anonymous visitor cannot read private contact details");
 
 const ownerRead = await api(`/rest/v1/marketplace_listings?id=eq.${aListing.id}&select=id`, tokens.owner);
 assert.equal(ownerRead.response.ok, true);
@@ -110,6 +120,16 @@ assert.equal(await rpc("is_engaz_primary_owner", tokens.deputy), false);
 assert.equal(await rpc("is_engaz_marketplace_moderator", tokens.deputy), true);
 assert.equal(await rpc("is_engaz_marketplace_moderator", tokens.a), false);
 passed("owner identity is distinct from deputy and customer roles");
+
+const deputyUser = await api("/auth/v1/user", tokens.deputy);
+const deputyRegistryWrite = await api("/rest/v1/engaz_primary_owner_registry?singleton=eq.true", tokens.deputy, {
+  method:"PATCH",
+  headers:{"Content-Type":"application/json", Prefer:"return=representation"},
+  body:JSON.stringify({owner_user_id:deputyUser.data.id}),
+});
+assert.ok(!deputyRegistryWrite.response.ok || (Array.isArray(deputyRegistryWrite.data) && deputyRegistryWrite.data.length === 0),
+  "Deputy must not alter the primary-owner registry");
+passed("deputy cannot change primary-owner identity");
 
 const deputyEdit = await api(`/rest/v1/marketplace_listings?id=eq.${aListing.id}`, tokens.deputy, {
   method:"PATCH",
