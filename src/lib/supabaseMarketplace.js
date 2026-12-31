@@ -293,7 +293,10 @@ export async function fetchPublishedMarketplaceListings() {
       );
       const signedPath = signed.signedURL || signed.signedUrl;
       if (!signedPath) continue;
-      const url = `${SUPABASE_URL}${signedPath.startsWith("/") ? signedPath : `/${signedPath}`}`;
+      const normalizedSignedPath = signedPath.startsWith("http")
+        ? signedPath
+        : `${SUPABASE_URL}/storage/v1${signedPath.startsWith("/") ? signedPath : `/${signedPath}`}`;
+      const url = normalizedSignedPath;
       const current = mediaByListing.get(media.listing_id) || [];
       current.push({ id: media.id, url, mime_type: media.mime_type });
       mediaByListing.set(media.listing_id, current);
