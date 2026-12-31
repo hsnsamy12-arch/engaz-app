@@ -6,6 +6,7 @@ on:
       - feat/engaz-marketplace-mvp
       - fix/marketplace-audit-and-immutable-controls
       - feat/marketplace-supabase-auth-integration
+      - feat/marketplace-public-browse
   pull_request:
     branches:
       - main
