@@ -98,6 +98,23 @@ export function signOut() {
   return Promise.resolve();
 }
 
+export async function saveMarketplaceContact(listingId, contactText) {
+  const session = await freshSession();
+  if (!session?.user?.id || !session.access_token) {
+    throw new Error("سجّل الدخول أولاً لحفظ وسيلة التواصل الخاصة.");
+  }
+  await request("/rest/v1/marketplace_listing_contacts", {
+    method: "POST",
+    token: session.access_token,
+    headers: { Prefer: "return=minimal" },
+    body: {
+      listing_id: listingId,
+      contact_text: contactText,
+      created_by: session.user.id,
+    },
+  });
+}
+
 export async function createMarketplaceListing(record) {
   const session = await freshSession();
   if (!session?.user?.id || !session.access_token) {
@@ -129,19 +146,10 @@ export async function createMarketplaceListing(record) {
   let contactSaved = !record.contact;
   if (record.contact) {
     try {
-      await request("/rest/v1/marketplace_listing_contacts", {
-        method: "POST",
-        token: session.access_token,
-        headers: { Prefer: "return=minimal" },
-        body: {
-          listing_id: listing.id,
-          contact_text: record.contact,
-          created_by: session.user.id,
-        },
-      });
+      await saveMarketplaceContact(listing.id, record.contact);
       contactSaved = true;
     } catch {
-      // The listing remains pending review; report the partial save to the UI.
+      // The listing remains pending review; the UI offers a retry without duplicating it.
       contactSaved = false;
     }
   }
