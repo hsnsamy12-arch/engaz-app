@@ -165,3 +165,15 @@ export async function fetchMarketplaceListings() {
   );
   return Array.isArray(rows) ? rows : [];
 }
+
+
+/**
+ * Public catalogue: the database RLS policy exposes published listings only.
+ * This deliberately uses the anon key and never requests private contacts.
+ */
+export async function fetchPublishedMarketplaceListings() {
+  const rows = await request(
+    "/rest/v1/marketplace_listings?select=id,listing_type,title,city,price_text,details,vehicle_make,vehicle_model,vehicle_year,vehicle_type,transmission,shop_category,shop_address,status,created_at&status=eq.published&order=published_at.desc",
+  );
+  return Array.isArray(rows) ? rows : [];
+}
