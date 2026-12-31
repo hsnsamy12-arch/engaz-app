@@ -59,7 +59,9 @@ export default function Marketplace() {
   const [kind, setKind] = useState("vehicle");
   const [form, setForm] = useState(initialForm);
   const [submissions, setSubmissions] = useState(readMarketSubmissions);
-  const [remoteListings, setRemoteListings] = useState([]);\n  const [publishedListings, setPublishedListings] = useState([]);\n  const [catalogueBusy, setCatalogueBusy] = useState(true);
+  const [remoteListings, setRemoteListings] = useState([]);
+  const [publishedListings, setPublishedListings] = useState([]);
+  const [catalogueBusy, setCatalogueBusy] = useState(true);
   const [session, setSession] = useState(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
