@@ -147,6 +147,43 @@ create trigger zz_engaz_deputy_listing_scope
 before update on public.marketplace_listings
 for each row execute function public.enforce_engaz_deputy_listing_scope();
 
+-- Storage policies must use the same owner/deputy capability check as table RLS.
+-- A legacy admin profile not registered as the primary owner receives no staff access.
+drop policy if exists engaz_marketplace_media_object_read_authenticated on storage.objects;
+create policy engaz_marketplace_media_object_read_authenticated
+on storage.objects for select to authenticated
+using (
+  bucket_id = 'engaz-marketplace-media'
+  and exists (
+    select 1
+    from public.marketplace_listing_media m
+    join public.marketplace_listings l on l.id = m.listing_id
+    where m.storage_path = name
+      and not m.is_removed
+      and (
+        (l.status = 'published' and not l.is_archived)
+        or l.created_by = (select auth.uid())
+        or public.is_engaz_marketplace_moderator()
+      )
+  )
+);
+
+drop policy if exists engaz_marketplace_media_object_insert on storage.objects;
+create policy engaz_marketplace_media_object_insert
+on storage.objects for insert to authenticated
+with check (
+  bucket_id = 'engaz-marketplace-media'
+  and exists (
+    select 1
+    from public.marketplace_listings l
+    where l.id::text = (storage.foldername(name))[1]
+      and (
+        (l.created_by = (select auth.uid()) and l.status = 'pending_review' and not l.is_archived)
+        or public.is_engaz_marketplace_moderator()
+      )
+  )
+);
+
 -- No authenticated/anonymous actor may hard-delete marketplace Storage objects,
 -- even if another permissive DELETE policy is added later.
 drop policy if exists engaz_marketplace_media_no_delete_guard on storage.objects;
