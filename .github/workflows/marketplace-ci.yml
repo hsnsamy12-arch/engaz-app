@@ -11,6 +11,7 @@ on:
       - main
       - feat/marketplace-supabase-secure-schema
       - fix/marketplace-audit-and-immutable-controls
+      - feat/marketplace-supabase-auth-integration
   workflow_dispatch:
 
 permissions:
