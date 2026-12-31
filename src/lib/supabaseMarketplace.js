@@ -167,6 +167,105 @@ export async function fetchMarketplaceListings() {
 }
 
 
+const MARKETPLACE_MEDIA_BUCKET = "engaz-marketplace-media";
+const MARKETPLACE_MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+const MARKETPLACE_MEDIA_MAX_FILES = 5;
+const MARKETPLACE_MEDIA_TYPES = new Set(["image/jpeg", "image/png", "image/webp"]);
+
+function marketplaceMediaPath(listingId, file, index) {
+  const safeName = String(file.name || "image")
+    .normalize("NFKD")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .slice(-60) || "image";
+  const suffix = Math.random().toString(36).slice(2, 10);
+  return `${listingId}/${Date.now()}-${index}-${suffix}-${safeName}`;
+}
+
+/**
+ * Uploads images to the private marketplace bucket.
+ * A metadata row is created first because Storage RLS requires it.
+ * Failed objects are soft-marked as removed; records are never hard-deleted.
+ */
+export async function uploadMarketplaceListingMedia(listingId, files) {
+  const session = await freshSession();
+  if (!session?.user?.id || !session.access_token) {
+    throw new Error("سجّل الدخول أولاً لرفع صور الإعلان.");
+  }
+  const selected = Array.from(files || []);
+  if (selected.length > MARKETPLACE_MEDIA_MAX_FILES) {
+    throw new Error("الحد الأقصى خمس صور للإعلان الواحد.");
+  }
+  for (const file of selected) {
+    if (!MARKETPLACE_MEDIA_TYPES.has(file.type)) {
+      throw new Error("الصور المسموحة فقط: JPG وPNG وWEBP.");
+    }
+    if (!file.size || file.size > MARKETPLACE_MEDIA_MAX_BYTES) {
+      throw new Error("حجم كل صورة يجب ألا يتجاوز 10 ميجابايت.");
+    }
+  }
+
+  let uploaded = 0;
+  const failedFiles = [];
+  for (let index = 0; index < selected.length; index += 1) {
+    const file = selected[index];
+    const storagePath = marketplaceMediaPath(listingId, file, index);
+    let metadataCreated = false;
+    try {
+      await request("/rest/v1/marketplace_listing_media", {
+        method: "POST",
+        token: session.access_token,
+        headers: { Prefer: "return=minimal" },
+        body: {
+          listing_id: listingId,
+          storage_path: storagePath,
+          mime_type: file.type,
+          size_bytes: file.size,
+          uploaded_by: session.user.id,
+        },
+      });
+      metadataCreated = true;
+
+      const encodedPath = storagePath.split("/").map(encodeURIComponent).join("/");
+      const response = await fetch(
+        `${SUPABASE_URL}/storage/v1/object/${MARKETPLACE_MEDIA_BUCKET}/${encodedPath}`,
+        {
+          method: "POST",
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${session.access_token}`,
+            "Content-Type": file.type,
+            "x-upsert": "false",
+          },
+          body: file,
+        },
+      );
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.message || payload.error || "تعذر رفع الصورة إلى التخزين الخاص.");
+      }
+      uploaded += 1;
+    } catch (error) {
+      if (metadataCreated) {
+        try {
+          await request(`/rest/v1/marketplace_listing_media?storage_path=eq.${encodeURIComponent(storagePath)}`, {
+            method: "PATCH",
+            token: session.access_token,
+            body: {
+              is_removed: true,
+              removal_reason: "تعذر إكمال رفع الملف؛ تم إخفاء سجل الوسيط دون حذفه.",
+            },
+          });
+        } catch {
+          // Keep the append-only metadata record for manual audit if soft-removal fails.
+        }
+      }
+      failedFiles.push(file);
+    }
+  }
+  return { uploaded, failedFiles };
+}
+
+
 /**
  * Public catalogue: the database RLS policy exposes published listings only.
  * This deliberately uses the anon key and never requests private contacts.
