@@ -68,7 +68,11 @@ export default function Marketplace() {
   const [authMode, setAuthMode] = useState("signin");
   const [authBusy, setAuthBusy] = useState(false);
   const [pendingContactRetry, setPendingContactRetry] = useState(null);
-  const [contactRetryBusy, setContactRetryBusy] = useState(false);\n  const [selectedMedia, setSelectedMedia] = useState([]);\n  const [pendingMediaRetry, setPendingMediaRetry] = useState(null);\n  const [mediaBusy, setMediaBusy] = useState(false);\n  const [listingBusy, setListingBusy] = useState(false);
+  const [contactRetryBusy, setContactRetryBusy] = useState(false);
+  const [selectedMedia, setSelectedMedia] = useState([]);
+  const [pendingMediaRetry, setPendingMediaRetry] = useState(null);
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const [listingBusy, setListingBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
 
