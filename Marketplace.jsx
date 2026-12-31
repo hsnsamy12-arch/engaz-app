@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createMarketplaceListing, fetchMarketplaceListings, getCurrentSession, isSupabaseConfigured, saveMarketplaceContact, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
+import { createMarketplaceListing, fetchMarketplaceListings, fetchPublishedMarketplaceListings, getCurrentSession, isSupabaseConfigured, saveMarketplaceContact, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
 
 const MARKET_STORAGE_KEY = "engaz_marketplace_submissions_v1";
 
@@ -59,7 +59,7 @@ export default function Marketplace() {
   const [kind, setKind] = useState("vehicle");
   const [form, setForm] = useState(initialForm);
   const [submissions, setSubmissions] = useState(readMarketSubmissions);
-  const [remoteListings, setRemoteListings] = useState([]);
+  const [remoteListings, setRemoteListings] = useState([]);\n  const [publishedListings, setPublishedListings] = useState([]);\n  const [catalogueBusy, setCatalogueBusy] = useState(true);
   const [session, setSession] = useState(null);
   const [authEmail, setAuthEmail] = useState("");
   const [authPassword, setAuthPassword] = useState("");
@@ -81,6 +81,25 @@ export default function Marketplace() {
         if (current) setRemoteListings(await fetchMarketplaceListings());
       } catch (error) {
         if (active) setNotice(error.message || "تعذر تحميل إعلانات السوق.");
+      }
+    })();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!isSupabaseConfigured()) {
+        setCatalogueBusy(false);
+        return;
+      }
+      try {
+        const listings = await fetchPublishedMarketplaceListings();
+        if (active) setPublishedListings(listings);
+      } catch (error) {
+        if (active) setNotice(error.message || "تعذر تحميل الإعلانات المنشورة.");
+      } finally {
+        if (active) setCatalogueBusy(false);
       }
     })();
     return () => { active = false; };
@@ -251,6 +270,41 @@ export default function Marketplace() {
         <h2 id="engaz-market-title">سوق إنجاز</h2>
         <p>دلالة السيارات والمحلات التجارية في مكان واحد. نبدأ بالدامر وعطبرة، ثم نتوسع تدريجياً.</p>
       </div>
+
+      <section aria-labelledby="market-public-title" className="panel">
+        <h3 id="market-public-title">الإعلانات المنشورة في سوق إنجاز</h3>
+        <p className="muted">تظهر هنا الإعلانات التي اعتمدها فريق إنجاز ونشرها فقط. بيانات التواصل الخاصة لا تُعرض ضمن بطاقة الإعلان.</p>
+        <div className="market-count">
+          <strong>الإعلانات المتاحة للجميع</strong>
+          <strong>{publishedListings.length}</strong>
+        </div>
+        {catalogueBusy ? (
+          <div className="market-empty" role="status">جارٍ تحميل الإعلانات المنشورة...</div>
+        ) : publishedListings.length ? publishedListings
+          .filter((item) => {
+            const query = search.trim().toLocaleLowerCase("ar");
+            const haystack = [item.title, item.city, item.vehicle_make, item.vehicle_model, item.shop_category, item.details]
+              .filter(Boolean).join(" ").toLocaleLowerCase("ar");
+            return !query || haystack.includes(query);
+          })
+          .map((item) => (
+            <article className="market-submission" key={item.id}>
+              <h3>{item.title}</h3>
+              <span className="market-status">منشور ومعتمد</span>
+              <p>المدينة: {item.city} · {item.listing_type === "vehicle" ? "دلالة سيارات" : "محل تجاري"}</p>
+              {item.listing_type === "vehicle" ? (
+                <p>{[item.vehicle_make, item.vehicle_model, item.vehicle_year, item.vehicle_type, item.transmission].filter(Boolean).join(" · ")}</p>
+              ) : (
+                <p>النشاط: {item.shop_category || "غير محدد"} · العنوان: {item.shop_address || "لم يحدد"}</p>
+              )}
+              {item.price_text && <p>السعر: {item.price_text}</p>}
+              <p>{item.details}</p>
+              <small>تاريخ النشر: {item.created_at ? new Date(item.created_at).toLocaleDateString("ar-SD") : "—"}</small>
+            </article>
+          )) : (
+            <div className="market-empty">لا توجد إعلانات منشورة حالياً. الإعلانات الجديدة تمر بالمراجعة قبل ظهورها هنا.</div>
+          )}
+      </section>
 
       <div className="market-tabs" role="tablist" aria-label="نوع طلب الإضافة">
         <button type="button" className={kind === "vehicle" ? "active" : ""} onClick={() => changeKind("vehicle")} role="tab" aria-selected={kind === "vehicle"}>🚗 دلالة السيارات</button>
