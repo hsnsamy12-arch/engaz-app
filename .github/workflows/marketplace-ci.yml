@@ -7,11 +7,13 @@ on:
       - fix/marketplace-audit-and-immutable-controls
       - feat/marketplace-supabase-auth-integration
       - feat/marketplace-public-browse
+      - feat/marketplace-private-image-upload
   pull_request:
     branches:
       - main
       - feat/marketplace-supabase-secure-schema
       - fix/marketplace-audit-and-immutable-controls
+      - feat/marketplace-supabase-auth-integration
   workflow_dispatch:
 
 permissions:
