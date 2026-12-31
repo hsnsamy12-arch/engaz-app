@@ -274,5 +274,39 @@ export async function fetchPublishedMarketplaceListings() {
   const rows = await request(
     "/rest/v1/marketplace_listings?select=id,listing_type,title,city,price_text,details,vehicle_make,vehicle_model,vehicle_year,vehicle_type,transmission,shop_category,shop_address,status,created_at&status=eq.published&order=published_at.desc",
   );
-  return Array.isArray(rows) ? rows : [];
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+
+  const listingIds = rows.map((listing) => listing.id).filter(Boolean);
+  if (!listingIds.length) return rows.map((listing) => ({ ...listing, media: [] }));
+
+  // RLS returns only non-removed media belonging to published listings.
+  const mediaRows = await request(
+    `/rest/v1/marketplace_listing_media?select=id,listing_id,storage_path,mime_type,size_bytes,created_at&listing_id=in.(${listingIds.join(",")})&is_removed=eq.false&order=created_at.asc`,
+  );
+  const mediaByListing = new Map();
+  for (const media of Array.isArray(mediaRows) ? mediaRows : []) {
+    try {
+      const encodedPath = media.storage_path.split("/").map(encodeURIComponent).join("/");
+      const signed = await request(
+        `/storage/v1/object/sign/${MARKETPLACE_MEDIA_BUCKET}/${encodedPath}`,
+        { method: "POST", body: { expiresIn: 3600 } },
+      );
+      const signedPath = signed.signedURL || signed.signedUrl;
+      if (!signedPath) continue;
+      const normalizedSignedPath = signedPath.startsWith("http")
+        ? signedPath
+        : `${SUPABASE_URL}/storage/v1${signedPath.startsWith("/") ? signedPath : `/${signedPath}`}`;
+      const url = normalizedSignedPath;
+      const current = mediaByListing.get(media.listing_id) || [];
+      current.push({ id: media.id, url, mime_type: media.mime_type });
+      mediaByListing.set(media.listing_id, current);
+    } catch {
+      // A missing/expired signing permission must not hide the listing itself.
+    }
+  }
+
+  return rows.map((listing) => ({
+    ...listing,
+    media: mediaByListing.get(listing.id) || [],
+  }));
 }
