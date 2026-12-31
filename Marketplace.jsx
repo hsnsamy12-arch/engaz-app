@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { createMarketplaceListing, fetchMarketplaceListings, getCurrentSession, isSupabaseConfigured, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
+import { createMarketplaceListing, fetchMarketplaceListings, getCurrentSession, isSupabaseConfigured, saveMarketplaceContact, signInWithEmail, signOut, signUpWithEmail } from "./src/lib/supabaseMarketplace.js";
 
 const MARKET_STORAGE_KEY = "engaz_marketplace_submissions_v1";
 
@@ -65,6 +65,8 @@ export default function Marketplace() {
   const [authPassword, setAuthPassword] = useState("");
   const [authMode, setAuthMode] = useState("signin");
   const [authBusy, setAuthBusy] = useState(false);
+  const [pendingContactRetry, setPendingContactRetry] = useState(null);
+  const [contactRetryBusy, setContactRetryBusy] = useState(false);
   const [search, setSearch] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -155,7 +157,22 @@ export default function Marketplace() {
     await signOut();
     setSession(null);
     setRemoteListings([]);
+    setPendingContactRetry(null);
     setNotice("تم تسجيل الخروج من سوق إنجاز.");
+  }
+
+  async function retryPrivateContact() {
+    if (!pendingContactRetry) return;
+    setContactRetryBusy(true);
+    try {
+      await saveMarketplaceContact(pendingContactRetry.listingId, pendingContactRetry.contactText);
+      setPendingContactRetry(null);
+      setNotice("تم حفظ وسيلة التواصل الخاصة بنجاح. الإعلان ما زال قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر.");
+    } catch (error) {
+      setNotice(error.message || "لم تنجح إعادة المحاولة. بيانات التواصل ما زالت محفوظة مؤقتاً في هذه الشاشة.");
+    } finally {
+      setContactRetryBusy(false);
+    }
   }
 
   async function submitListing(event) {
@@ -216,9 +233,12 @@ export default function Marketplace() {
         created_at: listing.created_at,
       }, ...current]);
       setForm({ ...initialForm, kind, city: "الدامر" });
+      setPendingContactRetry(!saved.contactSaved && record.contact
+        ? { listingId: listing.id, contactText: record.contact }
+        : null);
       setNotice(saved.contactSaved
         ? "وصل إعلانك إلى خوادم إنجاز بنجاح، وبيانات التواصل محفوظة في سجل خاص. الإعلان قيد المراجعة ولن يظهر للعامة قبل الاعتماد والنشر."
-        : "تم حفظ الإعلان وهو قيد المراجعة، لكن تعذر حفظ وسيلة التواصل الخاصة. يمكنك إرسالها لاحقاً لفريق المراجعة.");
+        : "تم حفظ الإعلان، لكن تعذر حفظ وسيلة التواصل الخاصة. استخدم زر إعادة المحاولة أدناه؛ لن نكرر إنشاء الإعلان.");
     } catch (error) {
       setNotice(error.message || "تعذر إرسال الإعلان إلى إنجاز.");
     }
@@ -238,6 +258,15 @@ export default function Marketplace() {
       </div>
 
       {notice && <div className="market-note" role="status">{notice}</div>}
+      {pendingContactRetry && (
+        <div className="market-note">
+          <strong>وسيلة التواصل لم تُحفظ بعد.</strong>
+          <p>احتفظنا بها مؤقتاً في هذه الشاشة. أعد المحاولة لحفظها في السجل الخاص للإعلان رقم {pendingContactRetry.listingId}.</p>
+          <button type="button" onClick={retryPrivateContact} disabled={contactRetryBusy}>
+            {contactRetryBusy ? "جارٍ إعادة المحاولة..." : "إعادة حفظ وسيلة التواصل"}
+          </button>
+        </div>
+      )}
 
       <div className="market-note">
         <strong>حالة الربط:</strong> {isSupabaseConfigured() ? "إعدادات Supabase موجودة." : "بانتظار إضافة إعدادات Supabase إلى بيئة البناء."}
