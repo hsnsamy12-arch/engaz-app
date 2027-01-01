@@ -77,6 +77,28 @@ begin
     );
   if v_count <> 3 then raise exception 'FAIL: marketplace object read/insert policies missing'; end if;
 
+  if to_regclass('public.engaz_primary_owner_registry') is null
+     or to_regprocedure('public.is_engaz_primary_owner()') is null
+     or to_regprocedure('public.is_engaz_marketplace_moderator()') is null then
+    raise exception 'FAIL: primary-owner registry or capability helpers missing';
+  end if;
+
+  select count(*) into v_count
+  from pg_policies
+  where schemaname='storage'
+    and tablename='objects'
+    and policyname='engaz_marketplace_media_no_delete_guard'
+    and permissive='RESTRICTIVE'
+    and cmd='DELETE'
+    and position('false' in lower(coalesce(qual,''))) > 0;
+  if v_count <> 1 then raise exception 'FAIL: restrictive Storage hard-delete guard missing'; end if;
+
+  if has_table_privilege('authenticated','public.marketplace_listing_events','DELETE')
+     or has_table_privilege('authenticated','public.marketplace_listing_contacts','DELETE')
+     or has_table_privilege('authenticated','public.marketplace_listing_contacts','UPDATE') then
+    raise exception 'FAIL: authenticated retains immutable audit/contact mutation privileges';
+  end if;
+
   raise notice 'PASS: marketplace hardening structural smoke tests';
 end
 $$;
