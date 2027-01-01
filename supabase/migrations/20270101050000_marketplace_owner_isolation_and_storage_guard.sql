@@ -190,8 +190,7 @@ drop policy if exists engaz_marketplace_media_no_delete_guard on storage.objects
 create policy engaz_marketplace_media_no_delete_guard
 on storage.objects as restrictive for delete
 to anon, authenticated
-using (false)
-with check (false);
+using (false);
 
 revoke delete on public.marketplace_listings from anon, authenticated;
 revoke delete on public.marketplace_listing_media from anon, authenticated;
